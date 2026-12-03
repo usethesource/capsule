@@ -49,6 +49,7 @@
           <excludes>
             <exclude/>
           </excludes>
+          <forkedProcessTimeoutInSeconds>1800</forkedProcessTimeoutInSeconds>
         </configuration>
       </plugin>
       <plugin>

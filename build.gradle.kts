@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
   `java-library`
   `maven-publish`
@@ -75,6 +77,7 @@ tasks.jar {
 tasks.test {
   maxParallelForks = 8
   maxHeapSize = "1G"
+  timeout.set(Duration.ofMinutes(30))
 }
 
 publishing {
