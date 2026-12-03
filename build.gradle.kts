@@ -26,6 +26,10 @@ dependencies {
 
   /*** 3rd party JVM languages with persistent collection libraries ***/
   jmh(group = "org.clojure", name = "clojure", version = "1.12.8")
+  jmh(group = "org.clojure", name = "core.rrb-vector", version = "0.2.1") {
+    // Benchmark it on the Clojure release declared above.
+    exclude(group = "org.clojure", module = "clojure")
+  }
   jmh(group = "org.scala-lang", name = "scala-library", version = "2.13.18")
   jmh(group = "org.scala-lang.modules", name = "scala-collection-contrib_2.13", version = "0.4.0")
 
@@ -79,6 +83,10 @@ tasks.test {
   maxParallelForks = 8
   maxHeapSize = "1G"
   timeout.set(Duration.ofMinutes(30))
+}
+
+tasks.check {
+  dependsOn(tasks.named("jmhClasses"))
 }
 
 publishing {

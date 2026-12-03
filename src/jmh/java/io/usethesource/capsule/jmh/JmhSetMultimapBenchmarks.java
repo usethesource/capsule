@@ -43,13 +43,13 @@ public class JmhSetMultimapBenchmarks {
 
   private static boolean USE_PRIMITIVE_DATA = false;
 
-  @Param // ({ "SET_MULTIMAP" })
+  @Param({"SET_MULTIMAP"})
   public DataType dataType;
 
   @Param({"MATCH"})
   public SampleDataSelection sampleDataSelection;
 
-  @Param
+  @Param({"VF_CAPSULE", "VF_BINARY_RELATION", "VF_CLOJURE", "VF_SCALA", "VF_GUAVA_IMMUTABLE"})
   public ValueFactoryFactory valueFactoryFactory;
 
   /*

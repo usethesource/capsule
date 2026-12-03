@@ -9,6 +9,7 @@ package io.usethesource.capsule.jmh.profiler;
 
 import com.google.common.base.Predicate;
 import com.google.common.base.Predicates;
+import io.usethesource.capsule.jmh.BenchmarkUtils.ListConstruction;
 import io.usethesource.capsule.jmh.BenchmarkUtils.ValueFactoryFactory;
 import io.usethesource.capsule.jmh.ElementProducer;
 import io.usethesource.capsule.jmh.api.JmhValue;
@@ -55,11 +56,15 @@ public class MemoryFootprintProfiler implements InternalProfiler {
 
     try {
       final String benchmarkClassName = benchmarkToClassName(benchmarkParams.getBenchmark());
-      final Method factoryMethod = factoryMethod(benchmarkClassName);
+      final boolean hasConstruction = benchmarkParams.getParam("construction") != null;
+      final Method factoryMethod = factoryMethod(benchmarkClassName, hasConstruction);
 
-      final JmhValue wrappedObject =
-          (JmhValue) factoryMethod.invoke(null, initializeArguments(benchmarkParams));
+      final Object[] factoryArguments = initializeArguments(benchmarkParams, hasConstruction);
+      final JmhValue wrappedObject = (JmhValue) factoryMethod.invoke(null, factoryArguments);
       final Object objectToMeasure = wrappedObject.unwrap();
+
+      factoryArguments[2] = 0;
+      final Object emptyObject = ((JmhValue) factoryMethod.invoke(null, factoryArguments)).unwrap();
 
       final Predicate<Object> predicateDataStructureOverhead =
           Predicates.not(Predicates.instanceOf(JmhValue.class));
@@ -77,6 +82,19 @@ public class MemoryFootprintProfiler implements InternalProfiler {
           new ScalarResult("memory", memoryInBytes, UNIT_BYTES, POLICY);
 
       result.addResult(memoryResult);
+
+      /**
+       * Leaves out the objects that the empty object also reaches, such as the empty nodes and
+       * arrays that a library shares between instances.
+       */
+      final long unsharedMemoryInBytes =
+          objectexplorer.MemoryMeasurer.measureBytes(
+                  new Object[] {emptyObject, objectToMeasure}, predicateDataStructureOverhead)
+              - objectexplorer.MemoryMeasurer.measureBytes(
+                  new Object[] {emptyObject, null}, predicateDataStructureOverhead);
+
+      result.addResult(
+          new ScalarResult("memory.unshared", unsharedMemoryInBytes, UNIT_BYTES, POLICY));
 
 //      /**
 //       * Traverse object graph for measuring field statistics.
@@ -97,9 +115,9 @@ public class MemoryFootprintProfiler implements InternalProfiler {
 //      profilerResults.add(primitivesResult);
 
       return profilerResults;
-    } catch (Exception e) {
-      e.printStackTrace();
-      return List.of();
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("Cannot create footprint fixture for "
+          + benchmarkParams.getBenchmark(), e);
     }
   }
 
@@ -108,8 +126,17 @@ public class MemoryFootprintProfiler implements InternalProfiler {
     return benchmarkName.substring(0, lastDelimiterIndex);
   }
 
-  private static final Method factoryMethod(String className)
+  private static final Method factoryMethod(String className, boolean hasConstruction)
       throws ClassNotFoundException, NoSuchMethodException {
+
+    if (hasConstruction) {
+      return Class.forName(className).getMethod("createTestObject",
+          JmhValueFactory.class,
+          ElementProducer.class,
+          int.class,
+          int.class,
+          ListConstruction.class);
+    }
 
     final Method method = Class.forName(className).getMethod("createTestObject",
         JmhValueFactory.class,
@@ -120,8 +147,9 @@ public class MemoryFootprintProfiler implements InternalProfiler {
     return method;
   }
 
-  private static final Object[] initializeArguments(BenchmarkParams benchmarkParams) {
-    final Object[] args = new Object[4];
+  private static final Object[] initializeArguments(
+      BenchmarkParams benchmarkParams, boolean hasConstruction) {
+    final Object[] args = new Object[hasConstruction ? 5 : 4];
 
     String valueFactoryString = benchmarkParams.getParam("valueFactoryFactory");
     String elementProducerString = benchmarkParams.getParam("producer");
@@ -132,6 +160,10 @@ public class MemoryFootprintProfiler implements InternalProfiler {
     args[1] = ElementProducer.valueOf(elementProducerString);
     args[2] = Integer.parseInt(sizeString);
     args[3] = Integer.parseInt(runString);
+
+    if (hasConstruction) {
+      args[4] = ListConstruction.valueOf(benchmarkParams.getParam("construction"));
+    }
 
     return args;
   }

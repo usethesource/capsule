@@ -7,19 +7,19 @@
  */
 package io.usethesource.capsule.jmh;
 
-import java.util.Arrays;
-import java.util.Random;
-
 import io.usethesource.capsule.jmh.api.JmhValueFactory;
 import io.usethesource.capsule.jmh.impl.immutable.guava.ImmutableGuavaValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.bifurcan.BifurcanValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.capsule.CapsuleValueFactory;
+import io.usethesource.capsule.jmh.impl.persistent.clojure.ClojureRrbValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.clojure.ClojureValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.dexx.DexxValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.paguro.PaguroValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.pcollections.PcollectionsValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.scala.ScalaValueFactory;
 import io.usethesource.capsule.jmh.impl.persistent.vavr.VavrValueFactory;
+import java.util.Arrays;
+import java.util.Random;
 
 public class BenchmarkUtils {
 
@@ -34,6 +34,12 @@ public class BenchmarkUtils {
       @Override
       public JmhValueFactory getInstance() {
         return new ClojureValueFactory();
+      }
+    },
+    VF_CLOJURE_RRB {
+      @Override
+      public JmhValueFactory getInstance() {
+        return new ClojureRrbValueFactory();
       }
     },
     VF_SCALA {
@@ -89,7 +95,7 @@ public class BenchmarkUtils {
   }
 
   public enum DataType {
-    MAP, SET_MULTIMAP, SET
+    MAP, SET_MULTIMAP, SET, LIST
   }
 
   public enum Archetype {
@@ -98,6 +104,14 @@ public class BenchmarkUtils {
 
   public enum SampleDataSelection {
     MATCH, RANDOM
+  }
+
+  public enum ListConstruction {
+    PUSH_BACK,
+    CONCATENATE,
+    PUSH_FRONT,
+    RANDOM_INSERT,
+    SPLICE
   }
 
   public static int seedFromSizeAndRun(int size, int run) {
