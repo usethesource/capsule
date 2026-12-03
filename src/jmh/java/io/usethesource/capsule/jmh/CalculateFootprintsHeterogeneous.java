@@ -679,8 +679,9 @@ public final class CalculateFootprintsHeterogeneous {
     Footprint memoryFootprint =
         objectexplorer.ObjectGraphMeasurer.measure(objectToMeasure, predicate);
 
-    final String statString = String.format("%d (%d@%d)\t %60s\t\t %s", size, run, memoryInBytes,
-        className, memoryFootprint);
+    final String statString = String.format("%d (%d@%d)\t %60s\t\t objects=%d, references=%d, primitives=%s",
+        size, run, memoryInBytes, className, memoryFootprint.getObjects(),
+        memoryFootprint.getReferences(), memoryFootprint.getPrimitives());
     System.out.println(statString);
 
     // final String statLatexString = String.format("%s & %s & %s & %b & %d

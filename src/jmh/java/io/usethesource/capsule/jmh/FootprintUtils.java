@@ -58,7 +58,9 @@ public final class FootprintUtils {
         objectexplorer.ObjectGraphMeasurer.measure(objectToMeasure, predicate);
 
     final String statString =
-        String.format("%d\t %60s\t[%s]\t %s", memoryInBytes, className, dataType, memoryFootprint);
+        String.format("%d\t %60s\t[%s]\t objects=%d, references=%d, primitives=%s", memoryInBytes,
+            className, dataType, memoryFootprint.getObjects(), memoryFootprint.getReferences(),
+            memoryFootprint.getPrimitives());
     System.out.println(statString);
 
     final String statFileString = String.format("%d,%d,%s,%s,%s,%b,%d,%d,%d", size, run, className,
