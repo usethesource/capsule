@@ -50,7 +50,8 @@ public class JmhMapBenchmarks {
   @Param({"MATCH"})
   public SampleDataSelection sampleDataSelection;
 
-  @Param
+  @Param({"VF_BIFURCAN", "VF_CLOJURE", "VF_SCALA", "VF_CAPSULE", "VF_BINARY_RELATION",
+      "VF_VAVR", "VF_PAGURO", "VF_DEXX", "VF_PCOLLECTIONS", "VF_GUAVA_IMMUTABLE"})
   public ValueFactoryFactory valueFactoryFactory;
 
   /*
