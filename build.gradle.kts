@@ -18,6 +18,7 @@ val slf4jVersion by extra { "2.0.9" }
 dependencies {
   testImplementation("com.pholser:junit-quickcheck-core:${junitQuickcheckVersion}")
   testImplementation("com.pholser:junit-quickcheck-generators:${junitQuickcheckVersion}")
+  testImplementation("com.google.guava:guava-testlib:33.8.0-jre")
   testRuntimeOnly("org.junit.vintage:junit-vintage-engine:${junitVersion}")
   testRuntimeOnly("org.slf4j:slf4j-simple:${slf4jVersion}")
 
