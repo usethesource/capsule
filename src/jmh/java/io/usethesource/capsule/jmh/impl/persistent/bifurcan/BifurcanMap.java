@@ -49,7 +49,7 @@ public final class BifurcanMap implements JmhMap {
 
   @Override
   public boolean containsValue(JmhValue value) {
-    return content.stream().filter(entry -> entry.value().equals(value)).findAny().isEmpty();
+    return content.stream().anyMatch(entry -> entry.value().equals(value));
   }
 
   @Override
