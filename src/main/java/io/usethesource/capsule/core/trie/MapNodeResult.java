@@ -9,8 +9,10 @@ package io.usethesource.capsule.core.trie;
 
 public final class MapNodeResult<K, V> {
 
+  private final boolean storedValuesHaveStableHashCodes;
   private V replacedValue;
   private int replacedValueHash;
+  private boolean hasReplacedValueHash;
   private boolean isModified;
   private boolean isReplaced;
 
@@ -19,23 +21,36 @@ public final class MapNodeResult<K, V> {
     this.isModified = true;
   }
 
-  public void updated(V replacedValue) {
-    updated(replacedValue, replacedValue.hashCode());
-  }
-
   public void updated(V replacedValue, int replacedValueHash) {
     this.replacedValue = replacedValue;
     this.replacedValueHash = replacedValueHash;
+    this.hasReplacedValueHash = true;
+    this.isModified = true;
+    this.isReplaced = true;
+  }
+
+  public void updatedWithoutHash(V replacedValue) {
+    this.replacedValue = replacedValue;
+    this.hasReplacedValueHash = false;
     this.isModified = true;
     this.isReplaced = true;
   }
 
   // update: neither element, nor element count changed
   public static <K, V> MapNodeResult<K, V> unchanged() {
-    return new MapNodeResult<>();
+    return new MapNodeResult<>(false);
   }
 
-  private MapNodeResult() {
+  public static <K, V> MapNodeResult<K, V> unchanged(boolean storedValuesHaveStableHashCodes) {
+    return new MapNodeResult<>(storedValuesHaveStableHashCodes);
+  }
+
+  private MapNodeResult(boolean storedValuesHaveStableHashCodes) {
+    this.storedValuesHaveStableHashCodes = storedValuesHaveStableHashCodes;
+  }
+
+  public boolean storedValuesHaveStableHashCodes() {
+    return storedValuesHaveStableHashCodes;
   }
 
   public boolean isModified() {
@@ -50,7 +65,12 @@ public final class MapNodeResult<K, V> {
     return replacedValue;
   }
 
+  public boolean hasReplacedValueHash() {
+    return hasReplacedValueHash;
+  }
+
   public int getReplacedValueHash() {
+    assert hasReplacedValueHash;
     return replacedValueHash;
   }
 }

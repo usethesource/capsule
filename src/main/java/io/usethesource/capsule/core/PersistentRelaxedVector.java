@@ -96,13 +96,14 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li>Its class uses the {@code hashCode} and {@code equals} methods of {@link Object}, as arrays
  *       do.
  *   <li>Its class is exactly {@code String}, a boxed primitive type, {@code BigInteger}, {@code
- *       BigDecimal}, {@code UUID}, {@link PersistentTrieSet} or {@link PersistentTrieMap}.
+ *       BigDecimal}, {@code UUID} or {@link PersistentTrieSet}.
  *   <li>Its class is exactly one of the {@code java.time} classes {@code Instant}, {@code
  *       Duration}, {@code Period}, {@code LocalDate}, {@code LocalTime}, {@code LocalDateTime},
  *       {@code OffsetTime}, {@code OffsetDateTime}, {@code ZonedDateTime}, {@code ZoneOffset},
  *       {@code Year}, {@code YearMonth} or {@code MonthDay}.
  *   <li>Its class implements {@link StableHashCode}.
  *   <li>It is a vector of this class that has cached its hash code.
+ *   <li>It is a {@link PersistentTrieMap} whose values all have stable hash codes.
  * </ul>
  *
  * A node or a vector that holds another element does not cache its hash code. So the next {@code
@@ -152,6 +153,7 @@ public final class PersistentRelaxedVector<K>
   final Object[] tail;
   private transient int hash;
   private transient boolean hashIsZero;
+  private transient boolean hashIsUnstable;
 
   PersistentRelaxedVector(AbstractVectorNode<K> root, int shift, int length, Object[] tail) {
     this(EMPTY_ARRAY, root, shift, length, tail);
@@ -872,12 +874,12 @@ public final class PersistentRelaxedVector<K>
       }
       final long tailHash = hashElements(h, tail);
       h = (int) tailHash;
-      if ((headHash & treeHash & tailHash & ALL_STABLE) != 0) {
-        if (h == 0) {
-          hashIsZero = true;
-        } else {
-          hash = h;
-        }
+      if ((headHash & treeHash & tailHash & ALL_STABLE) == 0) {
+        hashIsUnstable = true;
+      } else if (h == 0) {
+        hashIsZero = true;
+      } else {
+        hash = h;
       }
     }
     return h;
@@ -885,6 +887,17 @@ public final class PersistentRelaxedVector<K>
 
   boolean hasCachedHashCode() {
     return hash != 0 || hashIsZero;
+  }
+
+  /**
+   * Returns whether every element has a stable hash code. Calls {@link #hashCode()} first if no
+   * call has decided that yet, so the result stays the same for the life of the vector.
+   */
+  boolean hasStableHashCode() {
+    if (!hashIsUnstable && !hasCachedHashCode()) {
+      hashCode();
+    }
+    return hasCachedHashCode();
   }
 
   /**
@@ -925,7 +938,7 @@ public final class PersistentRelaxedVector<K>
   /**
    * Returns whether every element from {@code from} on has a stable hash code. {@code stableClass}
    * is {@code null} or a class with stable hash codes. Call it only after {@code hashCode} on these
-   * elements: a nested vector counts as stable if that call cached its hash code.
+   * elements, so that it does not hash a nested vector again.
    */
   private static boolean haveStableHashCodes(Object[] items, int from, Class<?> stableClass) {
     Class<?> secondStableClass = null;
@@ -939,8 +952,8 @@ public final class PersistentRelaxedVector<K>
       if (type == stableClass || type == secondStableClass || type == otherStableClass) {
         continue;
       }
-      if (item instanceof PersistentRelaxedVector) {
-        if (!((PersistentRelaxedVector<?>) item).hasCachedHashCode()) {
+      if (StableHashCodes.isDecidedPerInstance(type)) {
+        if (!StableHashCodes.isStableInstance(item)) {
           return false;
         }
       } else if (!StableHashCodes.isStableClass(type)) {

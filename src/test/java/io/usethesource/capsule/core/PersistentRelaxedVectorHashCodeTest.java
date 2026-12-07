@@ -299,6 +299,7 @@ public class PersistentRelaxedVectorHashCodeTest {
     payloads.put("vectors of ArrayList", i -> Vector.Immutable.of(new ArrayList<>(List.of(i))));
     payloads.put("a class that overrides equals but not hashCode", EqualsWithoutHashCode::new);
     payloads.put("null and ArrayList", i -> i % 3 == 0 ? null : new ArrayList<>(List.of(i)));
+    payloads.put("maps with a mutable value", i -> PersistentTrieMap.of(i, new Mutable(i)));
     for (Map.Entry<String, IntFunction<?>> payload : payloads.entrySet()) {
       final String name = payload.getKey();
       final PersistentRelaxedVector<Object> vector = withHeadTreeAndTail(payload.getValue());
@@ -330,6 +331,11 @@ public class PersistentRelaxedVectorHashCodeTest {
         new MutablePayload(
             i -> Vector.Immutable.of(new Mutable(i)),
             e -> ((Mutable) ((Vector<?>) e).get(0)).value += 1_000_000));
+    payloads.put(
+        "maps with a mutable value",
+        new MutablePayload(
+            i -> PersistentTrieMap.of(i, new Mutable(i)),
+            e -> ((Mutable) ((Map<?, ?>) e).values().iterator().next()).value += 1_000_000));
     for (Map.Entry<String, MutablePayload> payload : payloads.entrySet()) {
       final PersistentRelaxedVector<Object> vector = withHeadTreeAndTail(payload.getValue().create);
       for (int index : headTreeAndTailIndices(vector)) {
@@ -966,9 +972,15 @@ public class PersistentRelaxedVectorHashCodeTest {
                 BigDecimal.class,
                 ZonedDateTime.class));
     stable.add(PersistentTrieSet.of(1).getClass());
-    stable.add(PersistentTrieMap.of(1, 1).getClass());
     for (Class<?> type : stable) {
       assertTrue(type.getName(), StableHashCodes.hasStableHashCode(type));
+      assertFalse(type.getName(), StableHashCodes.isDecidedPerInstance(type));
+    }
+    final List<Class<?>> perInstance =
+        List.of(PersistentRelaxedVector.class, PersistentTrieMap.of(1, 1).getClass());
+    for (Class<?> type : perInstance) {
+      assertFalse(type.getName(), StableHashCodes.hasStableHashCode(type));
+      assertTrue(type.getName(), StableHashCodes.isDecidedPerInstance(type));
     }
     final List<Class<?>> unstable =
         new ArrayList<>(
@@ -977,8 +989,7 @@ public class PersistentRelaxedVectorHashCodeTest {
                 Mutable.class,
                 MutableDecimal.class,
                 EqualsWithoutHashCode.class,
-                Optional.class,
-                PersistentRelaxedVector.class));
+                Optional.class));
     unstable.add(PersistentTrieSet.transientOf().getClass());
     unstable.add(PersistentTrieMap.transientOf().getClass());
     unstable.add(PersistentTrieSetMultimap.of().getClass());
@@ -987,6 +998,7 @@ public class PersistentRelaxedVectorHashCodeTest {
     unstable.add(Vector.Transient.of().getClass());
     for (Class<?> type : unstable) {
       assertFalse(type.getName(), StableHashCodes.hasStableHashCode(type));
+      assertFalse(type.getName(), StableHashCodes.isDecidedPerInstance(type));
     }
   }
 
@@ -1006,9 +1018,6 @@ public class PersistentRelaxedVectorHashCodeTest {
       final Object container;
       if (empty instanceof Set.Immutable) {
         container = ((Set.Immutable<Object>) empty).__insert(member);
-      } else if (empty instanceof io.usethesource.capsule.Map.Immutable) {
-        container =
-            ((io.usethesource.capsule.Map.Immutable<Object, Object>) empty).__put(0, member);
       } else {
         throw new AssertionError(
             "no container case for " + type.getName() + " of STABLE_VALUE_CLASSES");
@@ -1026,6 +1035,6 @@ public class PersistentRelaxedVectorHashCodeTest {
     }
     assertTrue(
         checked.toString(),
-        checked.containsAll(List.of(PersistentTrieSet.class, PersistentTrieMap.class)));
+        checked.contains(PersistentTrieSet.class));
   }
 }

@@ -14,6 +14,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import io.usethesource.capsule.Map;
+import io.usethesource.capsule.StableHashCode;
 import io.usethesource.capsule.generators.CollidableInteger;
 import io.usethesource.capsule.generators.InstrumentedInteger;
 import java.util.ArrayDeque;
@@ -308,10 +309,17 @@ public class PersistentTrieMapOverlayTest {
     }
   }
 
+  private static final class StableInstrumentedInteger extends InstrumentedInteger
+      implements StableHashCode {
+    StableInstrumentedInteger(final int value, final int hash) {
+      super(value, hash);
+    }
+  }
+
   @Test
   public void replacingAValueInAChildHashesTheStoredValueOnce() {
-    final InstrumentedInteger old = new InstrumentedInteger(0, 2);
-    final InstrumentedInteger next = new InstrumentedInteger(1, 3);
+    final InstrumentedInteger old = new StableInstrumentedInteger(0, 2);
+    final InstrumentedInteger next = new StableInstrumentedInteger(1, 3);
     // 1 and 33 share a root slot, where the incoming map holds 1 inline.
     final Map.Immutable<Integer, InstrumentedInteger> receiver =
         PersistentTrieMap.of(1, old, 33, old);
@@ -328,9 +336,27 @@ public class PersistentTrieMapOverlayTest {
   }
 
   @Test
-  public void failingHashCodeOfAValueLeavesBothOperandsIntact() {
+  public void replacingAValueWithoutAStableHashCodeInAChildHashesNoValue() {
     final InstrumentedInteger old = new InstrumentedInteger(0, 2);
     final InstrumentedInteger next = new InstrumentedInteger(1, 3);
+    final Map.Immutable<Integer, InstrumentedInteger> receiver =
+        PersistentTrieMap.of(1, old, 33, old);
+    final Map.Immutable<Integer, InstrumentedInteger> incoming = PersistentTrieMap.of(1, next);
+
+    old.resetCalls();
+    next.resetCalls();
+    final Map.Immutable<Integer, InstrumentedInteger> result = receiver.__putAll(incoming);
+
+    assertEquals(0, old.hashCodeCalls());
+    assertEquals(0, next.hashCodeCalls());
+    assertSame(next, result.get(1));
+    assertEquals((1 ^ 3) + (33 ^ 2), result.hashCode());
+  }
+
+  @Test
+  public void failingHashCodeOfAValueLeavesBothOperandsIntact() {
+    final InstrumentedInteger old = new StableInstrumentedInteger(0, 2);
+    final InstrumentedInteger next = new StableInstrumentedInteger(1, 3);
     // 1, 33 and 65 share root slot 1, so the update replaces a value inside a child node.
     final Map.Immutable<Integer, InstrumentedInteger> base =
         PersistentTrieMap.of(1, old, 33, old, 65, old);
@@ -346,6 +372,26 @@ public class PersistentTrieMapOverlayTest {
     final Map.Immutable<Integer, InstrumentedInteger> expected = base.__put(1, next);
     assertEquals(expected, base.__putAll(update));
     assertEquals(expected.hashCode(), base.__putAll(update).hashCode());
+  }
+
+  @Test
+  public void failingHashCodeOfAValueWithoutAStableHashCodeDoesNotFailTheCombination() {
+    final InstrumentedInteger old = new InstrumentedInteger(0, 2);
+    final InstrumentedInteger next = new InstrumentedInteger(1, 3);
+    final Map.Immutable<Integer, InstrumentedInteger> base =
+        PersistentTrieMap.of(1, old, 33, old, 65, old);
+    final Map.Immutable<Integer, InstrumentedInteger> update = PersistentTrieMap.of(1, next);
+
+    old.failHashCode(true);
+    next.failHashCode(true);
+    final Map.Immutable<Integer, InstrumentedInteger> result = base.__putAll(update);
+    assertSame(next, result.get(1));
+    assertSame(old, result.get(33));
+    assertThrows(InstrumentedInteger.HashCodeFailure.class, result::hashCode);
+    old.failHashCode(false);
+    next.failHashCode(false);
+    assertEquals(base.__put(1, next), result);
+    assertEquals(base.__put(1, next).hashCode(), result.hashCode());
   }
 
   @Test

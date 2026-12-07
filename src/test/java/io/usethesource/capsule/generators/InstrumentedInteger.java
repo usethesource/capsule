@@ -12,7 +12,7 @@ package io.usethesource.capsule.generators;
  * {@link #equals(Object)} methods, and whose {@code hashCode} can be made to fail. Unlike
  * {@link CollidableInteger}, an instance has mutable state, so each test creates its own.
  */
-public final class InstrumentedInteger {
+public class InstrumentedInteger {
 
   private final int value;
   private final int hash;
