@@ -968,7 +968,7 @@ public class PersistentRelaxedVectorHashCodeTest {
     stable.add(PersistentTrieSet.of(1).getClass());
     stable.add(PersistentTrieMap.of(1, 1).getClass());
     for (Class<?> type : stable) {
-      assertTrue(type.getName(), PersistentRelaxedVector.hasStableHashCode(type));
+      assertTrue(type.getName(), StableHashCodes.hasStableHashCode(type));
     }
     final List<Class<?>> unstable =
         new ArrayList<>(
@@ -986,7 +986,7 @@ public class PersistentRelaxedVectorHashCodeTest {
     unstable.add(PersistentBidirectionalTrieSetMultimap.of().getClass());
     unstable.add(Vector.Transient.of().getClass());
     for (Class<?> type : unstable) {
-      assertFalse(type.getName(), PersistentRelaxedVector.hasStableHashCode(type));
+      assertFalse(type.getName(), StableHashCodes.hasStableHashCode(type));
     }
   }
 
@@ -994,7 +994,7 @@ public class PersistentRelaxedVectorHashCodeTest {
   @SuppressWarnings("unchecked")
   public void capsuleClassesOfTheStableSetKeepTheirHashCodeWhenAMemberChanges()
       throws ReflectiveOperationException {
-    final Field field = PersistentRelaxedVector.class.getDeclaredField("STABLE_VALUE_CLASSES");
+    final Field field = StableHashCodes.class.getDeclaredField("STABLE_VALUE_CLASSES");
     field.setAccessible(true);
     final List<Class<?>> checked = new ArrayList<>();
     for (Class<?> type : (java.util.Set<Class<?>>) field.get(null)) {

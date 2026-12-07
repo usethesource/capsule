@@ -902,7 +902,7 @@ public final class PersistentRelaxedVector<K>
       h = 31 * h + item.hashCode();
       final Class<?> type = item.getClass();
       if (type != stableClass) {
-        if (stableClass != null || !STABLE_HASH_CODE.get(type)) {
+        if (stableClass != null || !StableHashCodes.isStableClass(type)) {
           // With elements of several classes, the hashCode call is megamorphic, and a check in
           // the hashing loop makes that loop slower on JDK 11.
           final int hash32 = hashElementsFrom(h, items, i + 1);
@@ -943,7 +943,7 @@ public final class PersistentRelaxedVector<K>
         if (!((PersistentRelaxedVector<?>) item).hasCachedHashCode()) {
           return false;
         }
-      } else if (!STABLE_HASH_CODE.get(type)) {
+      } else if (!StableHashCodes.isStableClass(type)) {
         return false;
       } else if (stableClass == null) {
         stableClass = type;
@@ -973,64 +973,6 @@ public final class PersistentRelaxedVector<K>
     }
     return result;
   }
-
-  // hasStableHashCode matches these classes exactly, because BigInteger, BigDecimal and the trie
-  // classes are not final. The trie classes qualify because they fix their hash code at
-  // construction.
-  private static final java.util.Set<Class<?>> STABLE_VALUE_CLASSES =
-      java.util.Set.of(
-          String.class,
-          Boolean.class,
-          Character.class,
-          Byte.class,
-          Short.class,
-          Integer.class,
-          Long.class,
-          Float.class,
-          Double.class,
-          java.math.BigInteger.class,
-          java.math.BigDecimal.class,
-          java.util.UUID.class,
-          java.time.Instant.class,
-          java.time.Duration.class,
-          java.time.Period.class,
-          java.time.LocalDate.class,
-          java.time.LocalTime.class,
-          java.time.LocalDateTime.class,
-          java.time.OffsetTime.class,
-          java.time.OffsetDateTime.class,
-          java.time.ZonedDateTime.class,
-          java.time.ZoneOffset.class,
-          java.time.Year.class,
-          java.time.YearMonth.class,
-          java.time.MonthDay.class,
-          PersistentTrieSet.class,
-          PersistentTrieMap.class);
-
-  static boolean hasStableHashCode(Class<?> type) {
-    if (StableHashCode.class.isAssignableFrom(type)
-        || Enum.class.isAssignableFrom(type)
-        || STABLE_VALUE_CLASSES.contains(type)) {
-      return true;
-    }
-    // A class that overrides equals but not hashCode breaks the hashCode contract. Then equals
-    // of two hashed vectors would return false where their elements are equal.
-    try {
-      return type.getMethod("hashCode").getDeclaringClass() == Object.class
-          && type.getMethod("equals", Object.class).getDeclaringClass() == Object.class;
-    } catch (NoSuchMethodException | SecurityException | LinkageError e) {
-      // getMethod loads the parameter and return types of all public methods of the class.
-      return false;
-    }
-  }
-
-  private static final ClassValue<Boolean> STABLE_HASH_CODE =
-      new ClassValue<Boolean>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-          return hasStableHashCode(type);
-        }
-      };
 
   @Override
   public String toString() {
