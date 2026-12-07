@@ -15,6 +15,7 @@ import static io.usethesource.capsule.SerializationStreams.serializeAs;
 import static io.usethesource.capsule.SerializationStreams.streamOfAnObjectWithoutFields;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
@@ -25,6 +26,8 @@ import io.usethesource.capsule.SerializationElements.Mutable;
 import io.usethesource.capsule.SerializationElements.NamedElement;
 import io.usethesource.capsule.SerializationElements.TransientId;
 import io.usethesource.capsule.SerializationStreams.ProxyStream;
+import io.usethesource.capsule.StableHashCode;
+import io.usethesource.capsule.Vector;
 import io.usethesource.capsule.core.trie.MapNodeResult;
 import io.usethesource.capsule.generators.CollidableInteger;
 import java.io.InvalidClassException;
@@ -36,8 +39,10 @@ import java.io.Serializable;
 import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.TreeSet;
+import java.util.function.IntFunction;
 import org.junit.Test;
 
 public class PersistentTrieMapSerializationTest {
@@ -53,7 +58,7 @@ public class PersistentTrieMapSerializationTest {
     private static final long serialVersionUID = 1L;
 
     Subclass() {
-      super(((PersistentTrieMap<Object, Object>) PersistentTrieMap.of()).getRootNode(), 0, 0);
+      super(((PersistentTrieMap<Object, Object>) PersistentTrieMap.of()).getRootNode(), 0, 0, 0);
     }
   }
 
@@ -84,6 +89,26 @@ public class PersistentTrieMapSerializationTest {
     @Override
     public boolean equals(Object other) {
       return other instanceof NamedKey && name.equals(((NamedKey) other).name);
+    }
+  }
+
+  private static final class StableNamedValue implements Serializable, StableHashCode {
+    private static final long serialVersionUID = 1L;
+    Object collection;
+    String name;
+
+    StableNamedValue(String name) {
+      this.name = name;
+    }
+
+    @Override
+    public int hashCode() {
+      return name.hashCode();
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof StableNamedValue && name.equals(((StableNamedValue) other).name);
     }
   }
 
@@ -165,6 +190,19 @@ public class PersistentTrieMapSerializationTest {
     return builder.freeze();
   }
 
+  private static Map.Immutable<Object, Object> mapOf(int size, IntFunction<?> key,
+      IntFunction<?> value) {
+    Map.Immutable<Object, Object> map = PersistentTrieMap.of();
+    for (int i = 0; i < size; i++) {
+      map = map.__put(key.apply(i), value.apply(i));
+    }
+    return map;
+  }
+
+  private static boolean caches(java.util.Map<?, ?> map) {
+    return ((PersistentTrieMap<?, ?>) map).hasCachedHashCode();
+  }
+
   private static int collisionNodes(PersistentTrieMap<?, ?> map) {
     int count = 0;
     for (Iterator<? extends PersistentTrieMap.AbstractMapNode<?, ?>> it = map.nodeIterator();
@@ -217,6 +255,42 @@ public class PersistentTrieMapSerializationTest {
     final Map.Immutable<Object, Object> copy = deserialize(serialize(outer));
     assertEquals(outer, copy);
     assertSame("two references to one nested map", copy.get(1), copy.get(2));
+  }
+
+  @Test
+  public void roundTripsKeepTheEntriesTheHashCodeAndTheCaching() throws Exception {
+    final List<Object> mutated = new ArrayList<>(List.of(1));
+    final java.util.Map<String, Map.Immutable<Object, Object>> maps = new LinkedHashMap<>();
+    maps.put("the empty map", PersistentTrieMap.of());
+    maps.put("Integer values", mapOf(2_000, i -> i, i -> i));
+    maps.put("colliding keys", mapOf(200, i -> new CollidableInteger(i, i % 16), i -> "v" + i));
+    maps.put("colliding keys and ArrayList values", mapOf(200,
+        i -> new CollidableInteger(i, i % 16),
+        i -> i % 10 == 0 ? new ArrayList<>(List.of(i)) : i));
+    maps.put("vector values", mapOf(500, i -> i, i -> i % 7 == 0
+        ? Vector.Immutable.of(new ArrayList<>(List.of(i)))
+        : Vector.Immutable.of(i).pushBack(-i)));
+    maps.put("map values", mapOf(500, i -> i, i -> i % 7 == 0
+        ? PersistentTrieMap.of(i, new ArrayList<>(List.of(i))) : PersistentTrieMap.of(i, -i)));
+    maps.put("a value mutated before the write",
+        PersistentTrieMap.of().__put("x", mutated).__put("y", 2));
+    mutated.add(2);
+    for (java.util.Map.Entry<String, Map.Immutable<Object, Object>> entry : maps.entrySet()) {
+      final String name = entry.getKey();
+      final Map.Immutable<Object, Object> original = entry.getValue();
+      final Map.Immutable<Object, Object> copy = deserialize(serialize(original));
+      assertEquals(name, original, copy);
+      assertEquals(name, copy, original);
+      assertEquals(name, new java.util.HashMap<>(original).hashCode(), copy.hashCode());
+      assertEquals(name + " caches", caches(original), caches(copy));
+      Map.Immutable<Object, Object> shrunk = copy;
+      for (Object key : new ArrayList<>(original.keySet())) {
+        shrunk = shrunk.__remove(key);
+      }
+      assertEquals(name, 0, shrunk.size());
+      assertTrue(name + " caches once empty", caches(shrunk));
+      assertEquals(name, 0, shrunk.hashCode());
+    }
   }
 
   @Test
@@ -427,11 +501,19 @@ public class PersistentTrieMapSerializationTest {
 
   @Test
   public void valueThatIsHashedBeforeItsFieldsAreReadFailsUnlikeInHashMap() throws Exception {
-    final NamedElement value = new NamedElement("value");
+    final StableNamedValue value = new StableNamedValue("value");
     final Map.Immutable<Object, Object> map = PersistentTrieMap.of(1, value);
     value.collection = map;
     final byte[] stream = serialize(value);
     assertThrows("reading the map", NullPointerException.class, () -> deserialize(stream));
+
+    final NamedElement element = new NamedElement("element");
+    final Map.Immutable<Object, Object> mapOfAVector =
+        PersistentTrieMap.of(1, Vector.Immutable.of(element));
+    element.collection = mapOfAVector;
+    final byte[] vectorStream = serialize(element);
+    assertThrows("reading the map of a vector", NullPointerException.class,
+        () -> deserialize(vectorStream));
 
     final NamedElement hashMapValue = new NamedElement("value");
     final java.util.HashMap<Object, Object> hashMap = new java.util.HashMap<>();
@@ -443,13 +525,39 @@ public class PersistentTrieMapSerializationTest {
   }
 
   @Test
+  public void valueWithoutAStableHashCodeIsNotHashedWhileReading() throws Exception {
+    final NamedElement value = new NamedElement("value");
+    final Map.Immutable<Object, Object> map = PersistentTrieMap.of(1, value);
+    value.collection = map;
+    final NamedElement copy = deserialize(serialize(value));
+    assertEquals("class of the collection field", PersistentTrieMap.class,
+        copy.collection.getClass());
+    final java.util.Map<?, ?> copiedMap = (java.util.Map<?, ?>) copy.collection;
+    assertSame("the value of the map that is read back", copy, copiedMap.get(1));
+    assertFalse("the map that is read back caches its hash code", caches(copiedMap));
+  }
+
+  @Test
+  public void mapThatHoldsItselfThroughAValueIsWrittenWithoutHashing() throws Exception {
+    final List<Object> list = new ArrayList<>();
+    final Map.Immutable<Object, Object> map = PersistentTrieMap.of("l", list, "j", 1);
+    list.add(map);
+    assertThrows("the cycle", StackOverflowError.class, map::hashCode);
+    final Map.Immutable<Object, Object> copy = deserialize(serialize(map));
+    assertEquals("size of the copy", 2, copy.size());
+    assertEquals("class of the back-reference", PROXY,
+        ((List<?>) copy.get("l")).get(0).getClass().getName());
+  }
+
+  @Test
   public void mapWithANullValueIsNotSerializable() {
     final PersistentTrieMap<Object, Object> one =
         (PersistentTrieMap<Object, Object>) PersistentTrieMap.<Object, Object>of(1, "one");
     final PersistentTrieMap.AbstractMapNode<Object, Object> rootNode = one.getRootNode()
         .updated(null, 2, null, PersistentTrieMap.transformHashCode(2), 0,
             MapNodeResult.unchanged());
-    final Map.Immutable<Object, Object> map = new PersistentTrieMap<>(rootNode, one.hashCode(), 2);
+    final Map.Immutable<Object, Object> map =
+        new PersistentTrieMap<>(rootNode, one.hashCode(), 2, 0);
     assertTrue("the map holds a null value", map.containsValue(null));
     final NotSerializableException e =
         assertThrows(NotSerializableException.class, () -> serialize(map));

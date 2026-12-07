@@ -8,12 +8,17 @@
 package io.usethesource.capsule.core;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 
 import io.usethesource.capsule.Map;
+import io.usethesource.capsule.StableHashCode;
+import io.usethesource.capsule.Vector;
 import io.usethesource.capsule.generators.CollidableInteger;
 import org.junit.Test;
 
@@ -22,7 +27,7 @@ public class PersistentTrieMapTransientTest {
   private static final class HashCodeFailure extends RuntimeException {
   }
 
-  private static final class UnhashableValue {
+  private static final class UnhashableValue implements StableHashCode {
     @Override
     public int hashCode() {
       throw new HashCodeFailure();
@@ -34,7 +39,7 @@ public class PersistentTrieMapTransientTest {
     }
   }
 
-  private static final class ValueThatStopsHashing {
+  private static final class ValueThatStopsHashing implements StableHashCode {
     private boolean failing;
 
     @Override
@@ -48,6 +53,13 @@ public class PersistentTrieMapTransientTest {
     @Override
     public String toString() {
       return "ValueThatStopsHashing";
+    }
+  }
+
+  private static final class UnmarkedUnhashableValue {
+    @Override
+    public int hashCode() {
+      throw new HashCodeFailure();
     }
   }
 
@@ -117,26 +129,34 @@ public class PersistentTrieMapTransientTest {
 
   @Test
   public void failingStoredValueHashCodeOnReplaceLeavesTransientUnchanged() {
-    assertFailedEditLeavesTransientUnchanged(NODE_KEYS, key(2), true);
+    assertFailedEditLeavesTransientUnchanged(NODE_KEYS, key(2), true, false);
   }
 
   @Test
   public void failingStoredValueHashCodeOnReplaceInCollisionNodeLeavesTransientUnchanged() {
-    assertFailedEditLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11), true);
+    assertFailedEditLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11), true, false);
   }
 
   @Test
   public void failingStoredValueHashCodeOnRemoveLeavesTransientUnchanged() {
-    assertFailedEditLeavesTransientUnchanged(SUBNODE_KEYS, key(65), false);
+    assertFailedEditLeavesTransientUnchanged(SUBNODE_KEYS, key(65), false, false);
   }
 
   @Test
   public void failingStoredValueHashCodeOnRemoveInCollisionNodeLeavesTransientUnchanged() {
-    assertFailedEditLeavesTransientUnchanged(THREE_COLLISION_KEYS, collidingKey(11), false);
+    assertFailedEditLeavesTransientUnchanged(THREE_COLLISION_KEYS, collidingKey(11), false, false);
+  }
+
+  @Test
+  public void failingStoredValueHashCodeInATransientWithAnUnstableValueLeavesTransientUnchanged() {
+    assertFailedEditLeavesTransientUnchanged(NODE_KEYS, key(2), true, true);
+    assertFailedEditLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11), true, true);
+    assertFailedEditLeavesTransientUnchanged(SUBNODE_KEYS, key(65), false, true);
+    assertFailedEditLeavesTransientUnchanged(THREE_COLLISION_KEYS, collidingKey(11), false, true);
   }
 
   private static void assertFailedEditLeavesTransientUnchanged(final CollidableInteger[] keys,
-      final CollidableInteger key, final boolean replace) {
+      final CollidableInteger key, final boolean replace, final boolean withUnstableValue) {
     final java.util.Map<CollidableInteger, Object> expected = new HashMap<>();
     final Map.Transient<CollidableInteger, Object> map = PersistentTrieMap.transientOf();
     Map.Immutable<CollidableInteger, Object> reference = PersistentTrieMap.of();
@@ -148,6 +168,14 @@ public class PersistentTrieMapTransientTest {
       map.__put(k, v);
       reference = reference.__put(k, v);
     }
+    if (withUnstableValue) {
+      final Object unstable = new ArrayList<>(List.of(1000));
+      expected.put(key(1000), unstable);
+      map.__put(key(1000), unstable);
+      reference = reference.__put(key(1000), unstable);
+    }
+    assertEquals("the transient caches its hash code", !withUnstableValue,
+        ((PersistentTrieMap.TransientTrieMap<?, ?>) map).hasCachedHashCode());
 
     stored.failing = true;
     if (replace) {
@@ -163,6 +191,98 @@ public class PersistentTrieMapTransientTest {
     final Map.Immutable<CollidableInteger, Object> frozen = map.freeze();
     assertSameEntries("frozen map", expected, key, probe, frozen);
     assertEquals("frozen map", reference, frozen);
+  }
+
+  @Test
+  public void failingVectorElementHashCodeForExistingKeyLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(2), unhashableVector(),
+        HashCodeFailure.class);
+  }
+
+  @Test
+  public void failingVectorElementHashCodeForNewKeyLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(65), unhashableVector(),
+        HashCodeFailure.class);
+  }
+
+  @Test
+  public void failingVectorElementHashCodeForExistingKeyInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11), unhashableVector(),
+        HashCodeFailure.class);
+  }
+
+  @Test
+  public void failingVectorElementHashCodeForNewKeyInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(13), unhashableVector(),
+        HashCodeFailure.class);
+  }
+
+  @Test
+  public void valueWithoutAStableHashCodeIsPutWithoutHashing() {
+    final Object[][] cases = {
+        {NODE_KEYS, key(2)}, {NODE_KEYS, key(65)},
+        {COLLISION_KEYS, collidingKey(11)}, {COLLISION_KEYS, collidingKey(13)}};
+    for (Object[] row : cases) {
+      final CollidableInteger[] keys = (CollidableInteger[]) row[0];
+      final CollidableInteger key = (CollidableInteger) row[1];
+      final String label = "key " + key.value();
+      final java.util.Map<CollidableInteger, Object> expected = new HashMap<>();
+      final Map.Transient<CollidableInteger, Object> map = PersistentTrieMap.transientOf();
+      for (CollidableInteger k : keys) {
+        expected.put(k, "value " + k.value());
+        map.__put(k, "value " + k.value());
+      }
+      final UnmarkedUnhashableValue value = new UnmarkedUnhashableValue();
+      expected.put(key, value);
+      map.__put(key, value);
+
+      assertEquals(label + " size", expected.size(), map.size());
+      assertSame(label + " get", value, map.get(key));
+      assertThrows(label + " hashCode", HashCodeFailure.class, map::hashCode);
+      final Map.Immutable<CollidableInteger, Object> frozen = map.freeze();
+      assertEquals(label + " frozen map size", expected.size(), frozen.size());
+      assertSame(label + " frozen map get", value, frozen.get(key));
+      assertThrows(label + " frozen map hashCode", HashCodeFailure.class, frozen::hashCode);
+    }
+  }
+
+  @Test
+  public void storedValueWithoutAStableHashCodeIsReplacedAndRemovedWithoutHashing() {
+    final Object[][] cases = {
+        {NODE_KEYS, key(2)}, {COLLISION_KEYS, collidingKey(11)},
+        {SUBNODE_KEYS, key(65)}, {THREE_COLLISION_KEYS, collidingKey(11)}};
+    for (Object[] row : cases) {
+      for (boolean replace : new boolean[] {true, false}) {
+        final CollidableInteger[] keys = (CollidableInteger[]) row[0];
+        final CollidableInteger key = (CollidableInteger) row[1];
+        final String label = "key " + key.value() + (replace ? ", replace" : ", remove");
+        final java.util.Map<CollidableInteger, Object> expected = new HashMap<>();
+        final Map.Transient<CollidableInteger, Object> map = PersistentTrieMap.transientOf();
+        for (CollidableInteger k : keys) {
+          final Object v = k.equals(key) ? new UnmarkedUnhashableValue() : "value " + k.value();
+          expected.put(k, v);
+          map.__put(k, v);
+        }
+
+        if (replace) {
+          expected.put(key, "new value");
+          map.__put(key, "new value");
+        } else {
+          expected.remove(key);
+          map.__remove(key);
+        }
+
+        assertEquals(label, expected, map);
+        assertEquals(label + " hashCode", expected.hashCode(), map.hashCode());
+        final Map.Immutable<CollidableInteger, Object> frozen = map.freeze();
+        assertEquals(label + " frozen map", expected, frozen);
+        assertEquals(label + " frozen map hashCode", expected.hashCode(), frozen.hashCode());
+      }
+    }
+  }
+
+  private static Vector.Immutable<Object> unhashableVector() {
+    return Vector.Immutable.of(new UnhashableValue());
   }
 
   private static void assertFailedPutLeavesTransientUnchanged(final CollidableInteger[] keys,

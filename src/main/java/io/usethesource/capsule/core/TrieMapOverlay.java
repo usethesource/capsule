@@ -31,8 +31,16 @@ import java.util.function.BiFunction;
  * subtree that only one map holds as a whole. Without a resolver, it also keeps a subtree that
  * both maps share as a whole. A resolver sees every common key, also in shared subtrees.
  *
- * <p>The traversal computes the size and hash code of the result from those of the receiver and
- * the mappings that it adds and replaces.
+ * <p>The traversal computes these numbers for the result from those of the receiver and the
+ * mappings that it adds and replaces:
+ * <ul>
+ *   <li>the size;
+ *   <li>the hash code sum of the entries whose values have stable hash codes;
+ *   <li>the count of the other values.
+ * </ul>
+ * It calls {@code hashCode} on a value only if that value has a stable hash code. A
+ * {@link PersistentRelaxedVector} value is the exception. If nothing called {@code hashCode} on
+ * that vector before, the traversal calls it, to decide whether the vector has a stable hash code.
  *
  * <p>A {@code BitmapIndexedMapNode} stores its entries as key-value pairs from the start of its
  * array, and its children from the end in reverse order.
@@ -41,13 +49,22 @@ final class TrieMapOverlay<K, V> {
 
   // Without a resolver, the incoming value replaces the value of the receiver.
   private final BiFunction<? super V, ? super V, ? extends V> resolver;
+  private final boolean receiverValuesHaveStableHashCodes;
+  private final boolean incomingValuesHaveStableHashCodes;
   private int sizeDelta;
   private int hashDelta;
-  // A replacement by a value with the same hash code leaves sizeDelta and hashDelta at zero.
+  private int unstableValueDelta;
+  // A replacement can leave every delta at zero, for example with a value of the same hash code.
   private boolean replaced;
+  private Class<?> lastStableValueClass;
 
-  private TrieMapOverlay(final BiFunction<? super V, ? super V, ? extends V> resolver) {
+  private TrieMapOverlay(
+      final BiFunction<? super V, ? super V, ? extends V> resolver,
+      final boolean receiverValuesHaveStableHashCodes,
+      final boolean incomingValuesHaveStableHashCodes) {
     this.resolver = resolver;
+    this.receiverValuesHaveStableHashCodes = receiverValuesHaveStableHashCodes;
+    this.incomingValuesHaveStableHashCodes = incomingValuesHaveStableHashCodes;
   }
 
   /**
@@ -88,12 +105,14 @@ final class TrieMapOverlay<K, V> {
     final CompactMapNode<K, V> left = (CompactMapNode<K, V>) receiver.getRootNode();
     final CompactMapNode<K, V> right = (CompactMapNode<K, V>) incoming.getRootNode();
 
-    // Roots in disjoint slots share no key, so the sizes and hash codes add up.
+    // Roots in disjoint slots share no key, so the sizes, hash code sums and unstable value counts
+    // of both maps add up.
     if (((left.nodeMap() | left.dataMap()) & (right.nodeMap() | right.dataMap())) == 0) {
       return new PersistentTrieMap<>(
           joinDisjointRoots(left, right),
-          receiver.hashCode() + incoming.hashCode(),
-          receiver.size() + incoming.size());
+          receiver.stableEntriesHashCode() + incoming.stableEntriesHashCode(),
+          receiver.size() + incoming.size(),
+          receiver.unstableValueCount() + incoming.unstableValueCount());
     }
 
     // A put touches one slot per level, while the traversal visits every slot of the nodes that it
@@ -102,7 +121,8 @@ final class TrieMapOverlay<K, V> {
       return combineEntryByEntry(receiver, incoming, resolver);
     }
 
-    final TrieMapOverlay<K, V> overlay = new TrieMapOverlay<>(resolver);
+    final TrieMapOverlay<K, V> overlay =
+        new TrieMapOverlay<>(resolver, receiver.hasCachedHashCode(), incoming.hasCachedHashCode());
     final CompactMapNode<K, V> root = overlay.merge(left, right, 0);
 
     if (overlay.sizeDelta == 0 && !overlay.replaced) {
@@ -112,7 +132,10 @@ final class TrieMapOverlay<K, V> {
       return incoming;
     }
     return new PersistentTrieMap<>(
-        root, receiver.hashCode() + overlay.hashDelta, receiver.size() + overlay.sizeDelta);
+        root,
+        receiver.stableEntriesHashCode() + overlay.hashDelta,
+        receiver.size() + overlay.sizeDelta,
+        receiver.unstableValueCount() + overlay.unstableValueDelta);
   }
 
   private static <K, V> PersistentTrieMap<K, V> combineEntryByEntry(
@@ -164,7 +187,25 @@ final class TrieMapOverlay<K, V> {
 
   private void add(final K key, final V value) {
     sizeDelta++;
-    hashDelta += key.hashCode() ^ value.hashCode();
+    if (incomingValuesHaveStableHashCodes || hasStableHashCode(value)) {
+      hashDelta += key.hashCode() ^ value.hashCode();
+    } else {
+      unstableValueDelta++;
+    }
+  }
+
+  private boolean hasStableHashCode(final Object value) {
+    final Class<?> type = value.getClass();
+    if (type == lastStableValueClass) {
+      return true;
+    }
+    if (!PersistentTrieMap.hasStableHashCode(value, type)) {
+      return false;
+    }
+    if (!StableHashCodes.isDecidedPerInstance(type)) {
+      lastStableValueClass = type;
+    }
+    return true;
   }
 
   private void addSubtree(final CompactMapNode<K, V> node) {
@@ -180,7 +221,16 @@ final class TrieMapOverlay<K, V> {
     if (previous != next) {
       replaced = true;
       final int keyHash = key.hashCode();
-      hashDelta += (keyHash ^ next.hashCode()) - (keyHash ^ previous.hashCode());
+      if (receiverValuesHaveStableHashCodes || hasStableHashCode(previous)) {
+        hashDelta -= keyHash ^ previous.hashCode();
+      } else {
+        unstableValueDelta--;
+      }
+      if ((resolver == null && incomingValuesHaveStableHashCodes) || hasStableHashCode(next)) {
+        hashDelta += keyHash ^ next.hashCode();
+      } else {
+        unstableValueDelta++;
+      }
     }
   }
 
@@ -425,7 +475,7 @@ final class TrieMapOverlay<K, V> {
   // one.
   private CompactMapNode<K, V> put(
       final CompactMapNode<K, V> node, final K key, final V value, final int shift) {
-    final MapNodeResult<K, V> details = MapNodeResult.unchanged();
+    final MapNodeResult<K, V> details = MapNodeResult.unchanged(receiverValuesHaveStableHashCodes);
     final int keyHash = key.hashCode();
     final CompactMapNode<K, V> result =
         (CompactMapNode<K, V>)
@@ -434,10 +484,20 @@ final class TrieMapOverlay<K, V> {
 
     if (details.hasReplacedValue()) {
       replaced = true;
-      hashDelta += (keyHash ^ value.hashCode()) - (keyHash ^ details.getReplacedValueHash());
+      if (details.hasReplacedValueHash()) {
+        hashDelta -= keyHash ^ details.getReplacedValueHash();
+      } else {
+        unstableValueDelta--;
+      }
     } else if (details.isModified()) {
       sizeDelta++;
+    } else {
+      return result;
+    }
+    if (incomingValuesHaveStableHashCodes || hasStableHashCode(value)) {
       hashDelta += keyHash ^ value.hashCode();
+    } else {
+      unstableValueDelta++;
     }
     return result;
   }

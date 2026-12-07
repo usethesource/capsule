@@ -24,6 +24,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 
+import io.usethesource.capsule.StableHashCode;
+import io.usethesource.capsule.annotation.VisibleForTesting;
 import io.usethesource.capsule.core.trie.ArrayView;
 import io.usethesource.capsule.core.trie.MapNode;
 import io.usethesource.capsule.core.trie.MapNodeResult;
@@ -31,7 +33,47 @@ import io.usethesource.capsule.core.trie.MapNodeResult;
 import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutableMap.entryOf;
 
 /**
- * Persistent trie-based map implementing the CHAMP encoding.
+ * Persistent hash map, as a compressed hash-array mapped prefix tree (CHAMP). Keys and values
+ * must not be {@code null}. {@code __put} and {@code __remove} throw
+ * {@link NullPointerException} for a {@code null} argument, and leave a transient builder of
+ * {@link #asTransient()} unchanged.
+ *
+ * <p>Hash code and equality costs for a map of {@code n} entries:
+ * <ul>
+ *   <li>{@code hashCode}: O(1) if every value has a stable hash code (see below). The map and
+ *       its transient builder then cache the hash code, and each edit updates it. Otherwise
+ *       each call computes the hash code from all entries, in O(n). So the result shows a
+ *       change of a value.
+ *   <li>{@code equals}: between two maps of this class, or two of their transient builders, it
+ *       returns {@code false} in O(1) if both cache different hash codes. Otherwise it compares
+ *       the entries. Between two such operands, it skips each subtree that both hold. So two
+ *       versions of one map compare in time that depends on the subtrees that they do not
+ *       share. Two maps built separately compare in O(n). If their {@code n} keys have equal
+ *       hash codes, the comparison takes time quadratic in {@code n}.
+ *   <li>{@code __put}, {@code __remove}, {@code __putAll} and {@code __mergeAll} call
+ *       {@code hashCode} on a value that they add or remove only if that value has a stable
+ *       hash code. A {@link PersistentRelaxedVector} value is the exception. If nothing called
+ *       {@code hashCode} on that vector before, the edit calls it, to decide whether the vector
+ *       has a stable hash code.
+ * </ul>
+ *
+ * <p>A value has a stable hash code if one of these holds:
+ * <ul>
+ *   <li>It is an enum constant.
+ *   <li>Its class uses the {@code hashCode} and {@code equals} methods of {@link Object}, as
+ *       arrays do.
+ *   <li>Its class is exactly {@code String}, a boxed primitive type, {@code BigInteger},
+ *       {@code BigDecimal}, {@code UUID} or {@link PersistentTrieSet}.
+ *   <li>Its class is exactly one of the {@code java.time} classes {@code Instant},
+ *       {@code Duration}, {@code Period}, {@code LocalDate}, {@code LocalTime},
+ *       {@code LocalDateTime}, {@code OffsetTime}, {@code OffsetDateTime}, {@code ZonedDateTime},
+ *       {@code ZoneOffset}, {@code Year}, {@code YearMonth} or {@code MonthDay}.
+ *   <li>Its class implements {@link StableHashCode}.
+ *   <li>It is a {@link PersistentRelaxedVector} whose elements all have stable hash codes.
+ *   <li>It is a map of this class whose values all have stable hash codes.
+ * </ul>
+ * The cached hash code also uses the hash code of each key. As in any hash map, the hash code
+ * of a key must not change while the key is in the map.
  *
  * <p>A map serializes through the nested proxy class {@code PersistentTrieMap$SerializationProxy}.
  * The serialized form is format 1, and later releases read streams of format 1. The proxy writes
@@ -60,10 +102,12 @@ import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutab
  *
  * <p>Reading calls {@code hashCode} on each key and can call {@code equals} on it, as
  * {@link java.util.HashMap} does. Unlike {@code HashMap}, it also calls {@code hashCode} on each
- * value. These methods can use a field that the stream restores only after the map, for example
- * in a cycle through the map. Reading can then throw {@link NullPointerException}. If the methods
- * do not throw, the map can keep only one of two keys that are not equal. It can also fail to find
- * a key, and its {@code equals} method can return {@code false} for a map with the same entries.
+ * value that has a stable hash code, and on each {@link PersistentRelaxedVector} value, which
+ * calls {@code hashCode} on each of its elements. These methods can use a field that the stream
+ * restores only after the map, for example in a cycle through the map. Reading can then throw
+ * {@link NullPointerException}. If the methods do not throw, the map can keep only one of two keys
+ * that are not equal. It can also fail to find a key, and its {@code equals} method can return
+ * {@code false} for a map with the same entries.
  *
  * <p>Reading {@code n} keys with equal hash codes takes time quadratic in {@code n}, as putting
  * them does. To limit the time to read a stream from an untrusted source, limit the number of bytes
@@ -82,20 +126,25 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   private static final CompactMapNode EMPTY_NODE = new BitmapIndexedMapNode<>(null, (0), (0),
       new Object[]{});
 
-  private static final PersistentTrieMap EMPTY_MAP = new PersistentTrieMap(EMPTY_NODE, 0, 0);
+  private static final PersistentTrieMap EMPTY_MAP = new PersistentTrieMap(EMPTY_NODE, 0, 0, 0);
 
   private static final boolean DEBUG = false;
 
   private final AbstractMapNode<K, V> rootNode;
+  // The sum of key.hashCode() ^ value.hashCode() over the entries whose value has a stable hash
+  // code.
   private final int cachedHashCode;
   private final int cachedSize;
+  private final int unstableValueCount;
 
-  PersistentTrieMap(AbstractMapNode<K, V> rootNode, int cachedHashCode, int cachedSize) {
+  PersistentTrieMap(AbstractMapNode<K, V> rootNode, int cachedHashCode, int cachedSize,
+      int unstableValueCount) {
     this.rootNode = rootNode;
     this.cachedHashCode = cachedHashCode;
     this.cachedSize = cachedSize;
+    this.unstableValueCount = unstableValueCount;
     if (DEBUG) {
-      assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+      assert checkHashCodeAndSize(cachedHashCode, cachedSize, unstableValueCount);
     }
   }
 
@@ -226,20 +275,71 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     return result;
   }
 
-  private boolean checkHashCodeAndSize(final int targetHash, final int targetSize) {
+  private boolean checkHashCodeAndSize(final int targetHash, final int targetSize,
+      final int targetUnstableValueCount) {
+    return new EntryTally(rootNode).matches(targetHash, targetSize, targetUnstableValueCount);
+  }
+
+  static boolean hasStableHashCode(final Object value, final Class<?> type) {
+    if (StableHashCodes.isDecidedPerInstance(type)) {
+      return StableHashCodes.isStableInstance(value);
+    }
+    return StableHashCodes.isStableClass(type);
+  }
+
+  private static <K, V> void recordReplacedValue(final MapNodeResult<K, V> details, final V value) {
+    if (details.storedValuesHaveStableHashCodes() || hasStableHashCode(value, value.getClass())) {
+      details.updated(value, value.hashCode());
+    } else {
+      details.updatedWithoutHash(value);
+    }
+  }
+
+  private static int entriesHashCode(final AbstractMapNode<?, ?> node) {
     int hash = 0;
-    int size = 0;
+    final int payloadArity = node.payloadArity();
+    for (int i = 0; i < payloadArity; i++) {
+      hash += node.getKey(i).hashCode() ^ node.getValue(i).hashCode();
+    }
+    final int nodeArity = node.nodeArity();
+    for (int i = 0; i < nodeArity; i++) {
+      hash += entriesHashCode(node.getNode(i));
+    }
+    return hash;
+  }
 
-    for (Iterator<Map.Entry<K, V>> it = entryIterator(); it.hasNext(); ) {
-      final Map.Entry<K, V> entry = it.next();
-      final K key = entry.getKey();
-      final V val = entry.getValue();
+  private static final class EntryTally {
 
-      hash += key.hashCode() ^ val.hashCode();
-      size += 1;
+    private int stableHashCode;
+    private int size;
+    private int unstableValueCount;
+
+    EntryTally(final AbstractMapNode<?, ?> rootNode) {
+      add(rootNode);
     }
 
-    return hash == targetHash && size == targetSize;
+    private void add(final AbstractMapNode<?, ?> node) {
+      final int payloadArity = node.payloadArity();
+      for (int i = 0; i < payloadArity; i++) {
+        final Object val = node.getValue(i);
+        if (hasStableHashCode(val, val.getClass())) {
+          stableHashCode += node.getKey(i).hashCode() ^ val.hashCode();
+        } else {
+          unstableValueCount += 1;
+        }
+        size += 1;
+      }
+      final int nodeArity = node.nodeArity();
+      for (int i = 0; i < nodeArity; i++) {
+        add(node.getNode(i));
+      }
+    }
+
+    boolean matches(final int targetHash, final int targetSize,
+        final int targetUnstableValueCount) {
+      return stableHashCode == targetHash && size == targetSize
+          && unstableValueCount == targetUnstableValueCount;
+    }
   }
 
   public static final int transformHashCode(final int hash) {
@@ -285,23 +385,36 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __put(final K key, final V val) {
     final int keyHash = key.hashCode();
-    final MapNodeResult<K, V> details = MapNodeResult.unchanged();
+    final Class<?> valType = val.getClass();
+    final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
     final AbstractMapNode<K, V> newRootNode = rootNode.updated(null, key, val,
         transformHashCode(keyHash), 0, details);
 
     if (details.isModified()) {
       if (details.hasReplacedValue()) {
-        final int valHashOld = details.getReplacedValueHash();
-        final int valHashNew = val.hashCode();
 
-        return new PersistentTrieMap<K, V>(newRootNode,
-            cachedHashCode + ((keyHash ^ valHashNew)) - ((keyHash ^ valHashOld)), cachedSize);
+        int hash = cachedHashCode;
+        int unstable = unstableValueCount;
+        if (details.hasReplacedValueHash()) {
+          hash -= keyHash ^ details.getReplacedValueHash();
+        } else {
+          unstable -= 1;
+        }
+        if (hasStableHashCode(val, valType)) {
+          hash += keyHash ^ val.hashCode();
+        } else {
+          unstable += 1;
+        }
+        return new PersistentTrieMap<K, V>(newRootNode, hash, cachedSize, unstable);
       }
 
-      final int valHash = val.hashCode();
-      return new PersistentTrieMap<K, V>(newRootNode, cachedHashCode + ((keyHash ^ valHash)),
-          cachedSize + 1);
+      if (hasStableHashCode(val, valType)) {
+        return new PersistentTrieMap<K, V>(newRootNode,
+            cachedHashCode + ((keyHash ^ val.hashCode())), cachedSize + 1, unstableValueCount);
+      }
+      return new PersistentTrieMap<K, V>(newRootNode, cachedHashCode, cachedSize + 1,
+          unstableValueCount + 1);
     }
 
     return this;
@@ -370,16 +483,20 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __remove(final K key) {
     final int keyHash = key.hashCode();
-    final MapNodeResult<K, V> details = MapNodeResult.unchanged();
+    final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
     final AbstractMapNode<K, V> newRootNode = rootNode.removed(null, key,
         transformHashCode(keyHash), 0, details);
 
     if (details.isModified()) {
       assert details.hasReplacedValue();
-      final int valHash = details.getReplacedValueHash();
-      return new PersistentTrieMap<K, V>(newRootNode, cachedHashCode - ((keyHash ^ valHash)),
-          cachedSize - 1);
+      if (details.hasReplacedValueHash()) {
+        return new PersistentTrieMap<K, V>(newRootNode,
+            cachedHashCode - ((keyHash ^ details.getReplacedValueHash())), cachedSize - 1,
+            unstableValueCount);
+      }
+      return new PersistentTrieMap<K, V>(newRootNode, cachedHashCode, cachedSize - 1,
+          unstableValueCount - 1);
     }
 
     return this;
@@ -571,7 +688,8 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
         return false;
       }
 
-      if (this.cachedHashCode != that.cachedHashCode) {
+      if (this.unstableValueCount == 0 && that.unstableValueCount == 0
+          && this.cachedHashCode != that.cachedHashCode) {
         return false;
       }
 
@@ -614,7 +732,19 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
   @Override
   public int hashCode() {
+    return unstableValueCount == 0 ? cachedHashCode : entriesHashCode(rootNode);
+  }
+
+  boolean hasCachedHashCode() {
+    return unstableValueCount == 0;
+  }
+
+  int stableEntriesHashCode() {
     return cachedHashCode;
+  }
+
+  int unstableValueCount() {
+    return unstableValueCount;
   }
 
   @Override
@@ -1054,9 +1184,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
             return this;
           }
 
-          // Hash the stored value before any node on the path changes in place, so that a
-          // throwing hashCode leaves a transient unchanged.
-          details.updated(currentVal, currentVal.hashCode());
+          // Hash a stored value with a stable hash code before any node on the path changes in
+          // place, so that a throwing hashCode leaves a transient unchanged.
+          recordReplacedValue(details, currentVal);
           return copyAndSetValue(mutator, bitpos, val);
         } else {
           final V currentVal = getValue(dataIndex);
@@ -1095,9 +1225,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
         if (Objects.equals(getKey(dataIndex), key)) {
           final V currentVal = getValue(dataIndex);
-          // Hash the stored value before any node on the path changes in place, so that a
-          // throwing hashCode leaves a transient unchanged.
-          details.updated(currentVal, currentVal.hashCode());
+          // Hash a stored value with a stable hash code before any node on the path changes in
+          // place, so that a throwing hashCode leaves a transient unchanged.
+          recordReplacedValue(details, currentVal);
 
           if (this.payloadArity() == 2 && this.nodeArity() == 0) {
             /*
@@ -1621,9 +1751,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
             final CompactMapNode<K, V> thisNew =
                 new HashCollisionMapNode<>(this.hash, this.keys, dst);
 
-            // Hash the stored value before any node on the path changes in place, so that a
-            // throwing hashCode leaves a transient unchanged.
-            details.updated(currentVal, currentVal.hashCode());
+            // Hash a stored value with a stable hash code before any node on the path changes in
+            // place, so that a throwing hashCode leaves a transient unchanged.
+            recordReplacedValue(details, currentVal);
             return thisNew;
           }
         }
@@ -1657,9 +1787,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       for (int idx = 0; idx < keys.length; idx++) {
         if (Objects.equals(keys[idx], key)) {
           final V currentVal = vals[idx];
-          // Hash the stored value before any node on the path changes in place, so that a
-          // throwing hashCode leaves a transient unchanged.
-          details.updated(currentVal, currentVal.hashCode());
+          // Hash a stored value with a stable hash code before any node on the path changes in
+          // place, so that a throwing hashCode leaves a transient unchanged.
+          recordReplacedValue(details, currentVal);
 
           if (this.arity() == 1) {
             return nodeOf(mutator);
@@ -2061,31 +2191,36 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     private AbstractMapNode<K, V> rootNode;
     private int cachedHashCode;
     private int cachedSize;
+    private int unstableValueCount;
+    private Class<?> lastStableValueClass;
 
     TransientTrieMap(PersistentTrieMap<K, V> trieMap) {
       this.mutator = new AtomicReference<Thread>(Thread.currentThread());
       this.rootNode = trieMap.rootNode;
       this.cachedHashCode = trieMap.cachedHashCode;
       this.cachedSize = trieMap.cachedSize;
+      this.unstableValueCount = trieMap.unstableValueCount;
       if (DEBUG) {
-        assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+        assert checkHashCodeAndSize(cachedHashCode, cachedSize, unstableValueCount);
       }
     }
 
-    private boolean checkHashCodeAndSize(final int targetHash, final int targetSize) {
-      int hash = 0;
-      int size = 0;
+    private boolean checkHashCodeAndSize(final int targetHash, final int targetSize,
+        final int targetUnstableValueCount) {
+      return new EntryTally(rootNode).matches(targetHash, targetSize, targetUnstableValueCount);
+    }
 
-      for (Iterator<Map.Entry<K, V>> it = entryIterator(); it.hasNext(); ) {
-        final Map.Entry<K, V> entry = it.next();
-        final K key = entry.getKey();
-        final V val = entry.getValue();
-
-        hash += key.hashCode() ^ val.hashCode();
-        size += 1;
+    private boolean valueHasStableHashCode(final Object value, final Class<?> type) {
+      if (type == lastStableValueClass) {
+        return true;
       }
-
-      return hash == targetHash && size == targetSize;
+      if (!hasStableHashCode(value, type)) {
+        return false;
+      }
+      if (!StableHashCodes.isDecidedPerInstance(type)) {
+        lastStableValueClass = type;
+      }
+      return true;
     }
 
     @Override
@@ -2157,37 +2292,53 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       }
 
       final int keyHash = key.hashCode();
-      final int valHashNew = val.hashCode();
-      final MapNodeResult<K, V> details = MapNodeResult.unchanged();
+      // A null value or a failing hashCode throws here, before updated changes the nodes that
+      // this transient owns.
+      final boolean valHasStableHashCode = valueHasStableHashCode(val, val.getClass());
+      final int valHashNew = valHasStableHashCode ? val.hashCode() : 0;
+      final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
       final AbstractMapNode<K, V> newRootNode =
           rootNode.updated(mutator, key, val, transformHashCode(keyHash), 0, details);
 
       if (details.isModified()) {
         if (details.hasReplacedValue()) {
-          final int valHashOld = details.getReplacedValueHash();
+          final V old = details.getReplacedValue();
 
+          if (details.hasReplacedValueHash()) {
+            cachedHashCode -= keyHash ^ details.getReplacedValueHash();
+          } else {
+            unstableValueCount -= 1;
+          }
+          if (valHasStableHashCode) {
+            cachedHashCode += keyHash ^ valHashNew;
+          } else {
+            unstableValueCount += 1;
+          }
           rootNode = newRootNode;
-          cachedHashCode = cachedHashCode + (keyHash ^ valHashNew) - (keyHash ^ valHashOld);
 
           if (DEBUG) {
-            assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+            assert checkHashCodeAndSize(cachedHashCode, cachedSize, unstableValueCount);
           }
-          return details.getReplacedValue();
+          return old;
         } else {
+          if (valHasStableHashCode) {
+            cachedHashCode += (keyHash ^ valHashNew);
+          } else {
+            unstableValueCount += 1;
+          }
           rootNode = newRootNode;
-          cachedHashCode += (keyHash ^ valHashNew);
           cachedSize += 1;
 
           if (DEBUG) {
-            assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+            assert checkHashCodeAndSize(cachedHashCode, cachedSize, unstableValueCount);
           }
           return null;
         }
       }
 
       if (DEBUG) {
-        assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+        assert checkHashCodeAndSize(cachedHashCode, cachedSize, unstableValueCount);
       }
       return val;
     }
@@ -2217,27 +2368,31 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       }
 
       final int keyHash = key.hashCode();
-      final MapNodeResult<K, V> details = MapNodeResult.unchanged();
+      final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
       final AbstractMapNode<K, V> newRootNode = rootNode.removed(mutator, key,
           transformHashCode(keyHash), 0, details);
 
       if (details.isModified()) {
         assert details.hasReplacedValue();
-        final int valHash = details.getReplacedValueHash();
+        final V old = details.getReplacedValue();
 
+        if (details.hasReplacedValueHash()) {
+          cachedHashCode = cachedHashCode - (keyHash ^ details.getReplacedValueHash());
+        } else {
+          unstableValueCount -= 1;
+        }
         rootNode = newRootNode;
-        cachedHashCode = cachedHashCode - (keyHash ^ valHash);
         cachedSize = cachedSize - 1;
 
         if (DEBUG) {
-          assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+          assert checkHashCodeAndSize(cachedHashCode, cachedSize, unstableValueCount);
         }
-        return details.getReplacedValue();
+        return old;
       }
 
       if (DEBUG) {
-        assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+        assert checkHashCodeAndSize(cachedHashCode, cachedSize, unstableValueCount);
       }
 
       return null;
@@ -2470,7 +2625,8 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
           return false;
         }
 
-        if (this.cachedHashCode != that.cachedHashCode) {
+        if (this.unstableValueCount == 0 && that.unstableValueCount == 0
+            && this.cachedHashCode != that.cachedHashCode) {
           return false;
         }
 
@@ -2513,7 +2669,12 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
     @Override
     public int hashCode() {
-      return cachedHashCode;
+      return unstableValueCount == 0 ? cachedHashCode : entriesHashCode(rootNode);
+    }
+
+    @VisibleForTesting
+    boolean hasCachedHashCode() {
+      return unstableValueCount == 0;
     }
 
     @Override
@@ -2532,7 +2693,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       }
 
       mutator.set(null);
-      return new PersistentTrieMap<K, V>(rootNode, cachedHashCode, cachedSize);
+      return new PersistentTrieMap<K, V>(rootNode, cachedHashCode, cachedSize, unstableValueCount);
     }
   }
 
