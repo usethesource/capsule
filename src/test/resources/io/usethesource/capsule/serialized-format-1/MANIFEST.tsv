@@ -1,0 +1,33 @@
+# file	bytes	sha256	class read back	content; streams of format 1, written on java.version=11.0.33
+# multimap-*.ser and relation-*.ser: experimental serialized form, checked but not promised
+set-empty.ser	97	0900c819eb6112ca57bc13e9fcab667423e2c0fbd99a20248f3569d39ae32df4	io.usethesource.capsule.core.PersistentTrieSet	PersistentTrieSet.of()
+set-1.ser	174	50bc48a8e0d8fb119936cafb3473f137888a295cdf3bfc9d0641394d1249af4d	io.usethesource.capsule.core.PersistentTrieSet	PersistentTrieSet.of(42)
+set-3.ser	109	6b1451ebfbc67500be3a7f4b5f93f4ebc0188c8943249fa1e5827103595cdc6e	io.usethesource.capsule.core.PersistentTrieSet	PersistentTrieSet.of("a", "b", "c")
+set-100.ser	1164	5632f7411db336b328652047538928d7a82f523e8e0dd34c215ba5100d65d2a6	io.usethesource.capsule.core.PersistentTrieSet	Integers 0 to 99, inserted in order through a transient
+set-collision.ser	147	e53bec9d5f1e9cc84d1ffb2a3d577f7ba129c89195f31ae05ff46b9cc46b85b9	io.usethesource.capsule.core.PersistentTrieSet	Aa, BB (one hash), AaAa, AaBB, BBAa, BBBB (one hash), x, y, z, inserted in that order: two hash-collision nodes
+set-enum.ser	269	b651c047dfe00b515fa758c0f7f3698d4e1cc5b3a684d9da663f962ad82c5029	io.usethesource.capsule.core.PersistentTrieSet	PersistentTrieSet.of(DayOfWeek.values())
+map-empty.ser	97	cfa721c614a976be4a72e3f8aa9a02918dbd10cc0b597f6f0563b95bd860e82a	io.usethesource.capsule.core.PersistentTrieMap	PersistentTrieMap.of()
+map-1.ser	180	275d17b754c165fdb4d4b032dc7a5b685bfdd70f1d038301e81557bbb98d24f8	io.usethesource.capsule.core.PersistentTrieMap	PersistentTrieMap.of(1, "one")
+map-100.ser	2159	c1373d7051bc23ead9c9f4427e4effe971f178647c808d2d04545ef0c2ef8db9	io.usethesource.capsule.core.PersistentTrieMap	i -> -i for i from 0 to 99, put in order through a transient
+map-collision.ser	304	cf66f76693f129b45cf4c7c9ccfa78f1ec88b08f4daee1b33e00da9c9142306e	io.usethesource.capsule.core.PersistentTrieMap	Aa=0, BB=1, AaAa=2, AaBB=3, BBAa=4, BBBB=5, x=6, y=7, z=8, put in that order: two hash-collision nodes
+map-enum.ser	406	20e3aa91e4a6279f63e9efd416df91508f0e59931934db8a815c941762f6f7f1	io.usethesource.capsule.core.PersistentTrieMap	DayOfWeek d -> d.getValue()
+map-of-sets.ser	452	f1176b468f0deef19e06927e84e9f1d2fe1f76dd57a83574eb6d4689a334df2b	io.usethesource.capsule.core.PersistentTrieMap	1 -> PersistentTrieSet.of(1), 2 -> PersistentTrieSet.of(1, 2), 3 -> AbstractSpecialisedImmutableSet.setOf(1, 2, 3)
+multimap-empty.ser	105	fd532501bd0a85ae36869e3ee93df6e54a825e4b47af811adeeda9c9a8b5f65c	io.usethesource.capsule.core.PersistentTrieSetMultimap	PersistentTrieSetMultimap.of()
+multimap-1.ser	192	6954f6eaaef477a1cad9c7694cd587f22289c21584df024ed11e132e7982748d	io.usethesource.capsule.core.PersistentTrieSetMultimap	1: a
+multimap-1key-3values.ser	200	7543603190ee4c0b8c3924528df51fc7a635770182d8ff905a80b42fb92433d4	io.usethesource.capsule.core.PersistentTrieSetMultimap	1: a, b, c, inserted in order through a transient
+multimap-100.ser	1502	1c0b1559a22ee7b18514b64d1b30f5dd67ab41cee73b3523e8e9a2030e775e00	io.usethesource.capsule.core.PersistentTrieSetMultimap	i % 30: i for i from 0 to 99, inserted in order through a transient
+multimap-collision.ser	313	5799585a9e92b6e3e22b3e04230c29868eabedc3fc4ac642e5b0d5666f3779c7	io.usethesource.capsule.core.PersistentTrieSetMultimap	Aa: 1; BB: 2, 3; x: 4; AaAa: 5; BBBB: 6; AaBB: 7, inserted in that order: two hash-collision nodes
+multimap-enum.ser	526	88628f25acc0e8ef1d1906700421ab4c77e1d141b7bc561721abb8def45b2ab2	io.usethesource.capsule.core.PersistentTrieSetMultimap	DayOfWeek d: d.getValue(), -d.getValue()
+relation-empty.ser	118	43229a918ff8eabd7e48af4dcfbcf5c8a74ea7d3809c02b712f21a9d36c1ee1f	io.usethesource.capsule.core.PersistentBidirectionalTrieSetMultimap	PersistentBidirectionalTrieSetMultimap.of()
+relation-3.ser	230	5592e62d03097583ecfcba3089ebe4d85c50cfa048734424e6bdfa25351de0f7	io.usethesource.capsule.core.PersistentBidirectionalTrieSetMultimap	1: a; 1: b; 2: a, inserted in order through a transient
+relation-enum.ser	554	5dd25eac684a593a6ded9eb225595703ecd59817f84683c83baf0e0b93d4bd9a	io.usethesource.capsule.core.PersistentBidirectionalTrieSetMultimap	DayOfWeek d: Month.of(d.getValue()), Month.of(d.getValue() + 5)
+specialised-set-0.ser	122	8a56375e44cbb8dccf86673d2885fd00ec687d39e8f381777f3c9296a07aec6b	io.usethesource.capsule.util.collection.Set0	AbstractSpecialisedImmutableSet.setOf()
+specialised-set-1.ser	199	2cde3b04a4f123ad2a4a9a5934721ecff0d70b3370ed494079bcf1b588a13924	io.usethesource.capsule.util.collection.Set1	AbstractSpecialisedImmutableSet.setOf(1)
+specialised-set-1-null.ser	123	147ea9a65590daa0e99ac7c435c979545683e89e0239af49f2f18b617290e629	io.usethesource.capsule.util.collection.Set1	AbstractSpecialisedImmutableSet.setOf((Object) null)
+specialised-set-2-null.ser	200	bd65b154d3668768c73a52fb94cd2b26c4e2cd6437404d13380f38404541260a	io.usethesource.capsule.util.collection.Set2	AbstractSpecialisedImmutableSet.setOf(1, null)
+specialised-set-3.ser	134	4ac87483fcf4fc065a21132a29eba5a81f0ccdcd38b872b6a37366ebe839ee8a	io.usethesource.capsule.util.collection.Set3	AbstractSpecialisedImmutableSet.setOf("a", "b", "c")
+specialised-set-5.ser	239	2a438fe81351194a3a626a026fcacfe62a808e8fc6eb662af80ed8964a7572ce	io.usethesource.capsule.util.collection.Set5	AbstractSpecialisedImmutableSet.setOf(1, 2, 3, 4, 5)
+specialised-map-0.ser	122	513574bcc8c7beb4a71f7201d44e357034084bb10757ed8f22583c0992788dd7	io.usethesource.capsule.util.collection.Map0	AbstractSpecialisedImmutableMap.mapOf()
+specialised-map-1.ser	203	8eaba411cb252cebd8af5033180d18679bb67ec1b8e68d66d19f2faf76d7104a	io.usethesource.capsule.util.collection.Map1	AbstractSpecialisedImmutableMap.mapOf(1, "a")
+specialised-map-2-null.ser	205	d202aacde263457d20b037fc4cbb272470b8f0649b03e2ec133eddc336926b86	io.usethesource.capsule.util.collection.Map2	AbstractSpecialisedImmutableMap.mapOf(1, null, null, "b")
+specialised-map-5.ser	259	c6ec43f129d43c8635cdf3bb9735b5c427260bfdf460d2d5608b413b88da8d17	io.usethesource.capsule.util.collection.Map5	AbstractSpecialisedImmutableMap.mapOf(1, "a", 2, "b", 3, "c", 4, "d", 5, "e")
