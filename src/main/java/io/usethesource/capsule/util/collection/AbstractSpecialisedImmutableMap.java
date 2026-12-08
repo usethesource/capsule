@@ -19,10 +19,170 @@ import java.util.Set;
 import io.usethesource.capsule.util.iterator.EmptySupplierIterator;
 import io.usethesource.capsule.util.iterator.SupplierIterator;
 
+/**
+ * Base class of the immutable maps of zero to five entries, which hold their keys and values in
+ * fields.
+ *
+ * <p>These maps serialize through the nested proxy class
+ * {@code AbstractSpecialisedImmutableMap$SerializationProxy}. The serialized form is format 1, and
+ * later releases read streams of format 1. The proxy writes the format version 1 and the size as
+ * {@code int}s. Then it writes each key and its value in iteration order through
+ * {@code writeObject}. Writing a subclass outside this package throws
+ * {@link java.io.NotSerializableException}.
+ *
+ * <p>Reading builds the map with the {@code mapOf} method that has one key parameter and one value
+ * parameter per entry. For equal keys in the stream, for example mutable keys that became equal,
+ * the map keeps the first key and the last value. The map then reads back at the smaller size.
+ * Reading accepts a {@code null} key only as the last key, as the {@code mapOf} methods do. Each
+ * value can be {@code null}. The empty map reads back as the instance that {@link #mapOf()}
+ * returns. Reading throws {@link java.io.InvalidObjectException} for a stream that:
+ * <ul>
+ *   <li>has another format version,
+ *   <li>has a size below 0 or above 5,
+ *   <li>has a {@code null} key before the last key,
+ *   <li>names one of these classes.
+ * </ul>
+ * Earlier releases wrote streams that name these classes. To migrate such a stream, read it with
+ * the release that wrote it, then write its content as a {@code java.util} collection.
+ *
+ * <p>A key or value that refers back to its map reads back with a reference to the proxy in place
+ * of the map. Reading throws {@link ClassCastException} if the field that holds this reference has
+ * a type other than {@code Object} or {@code java.io.Serializable}. If an array holds this
+ * reference, reading throws {@link ArrayStoreException} for any other component type.
+ *
+ * <p>Reading calls {@code equals} on pairs of keys, and it does not call {@code hashCode}. The
+ * {@code equals} method can use a field that the stream restores only after the map, for example
+ * in a cycle through the map. Reading can then throw {@link NullPointerException}. If the method
+ * does not throw, the map can keep only one of two keys that are not equal.
+ */
 public abstract class AbstractSpecialisedImmutableMap<K, V>
     implements io.usethesource.capsule.Map.Immutable<K, V>, java.lang.Cloneable, java.io.Serializable {
 
+  private static final long serialVersionUID = -910378632838855956L;
+
   private static io.usethesource.capsule.Map.Immutable EMPTY_MAP = new Map0();
+
+  Object writeReplace() {
+    return new SerializationProxy(this);
+  }
+
+  private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+    throw new java.io.NotSerializableException(getClass().getName());
+  }
+
+  private void readObject(java.io.ObjectInputStream in) throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private void readObjectNoData() throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private java.io.InvalidObjectException releasedFormRejected() {
+    return new java.io.InvalidObjectException("This release cannot read a stream that names the "
+        + "class " + getClass().getName() + ". A prior release wrote this stream. Deserialize it "
+        + "with the release that serialized it, then write its content as a java.util "
+        + "collection.");
+  }
+
+  private static final class SerializationProxy implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    private static final int FORMAT_VERSION = 1;
+
+    private static final int MAXIMUM_SIZE = 5;
+
+    private transient io.usethesource.capsule.Map.Immutable<?, ?> map;
+
+    SerializationProxy(io.usethesource.capsule.Map.Immutable<?, ?> map) {
+      this.map = map;
+    }
+
+    private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+      out.defaultWriteObject();
+      out.writeInt(FORMAT_VERSION);
+      out.writeInt(map.size());
+      for (Iterator<? extends Map.Entry<?, ?>> it = map.entryIterator(); it.hasNext(); ) {
+        final Map.Entry<?, ?> entry = it.next();
+        out.writeObject(entry.getKey());
+        out.writeObject(entry.getValue());
+      }
+    }
+
+    private void readObject(java.io.ObjectInputStream in)
+        throws java.io.IOException, ClassNotFoundException {
+      in.defaultReadObject();
+      final int version = in.readInt();
+      if (version != FORMAT_VERSION) {
+        throw new java.io.InvalidObjectException(
+            "Unsupported serialized map format version " + version);
+      }
+      final int size = in.readInt();
+      if (size < 0) {
+        throw new java.io.InvalidObjectException("Negative serialized map size " + size);
+      }
+      if (size > MAXIMUM_SIZE) {
+        throw new java.io.InvalidObjectException(
+            "Serialized specialised map size " + size + " exceeds " + MAXIMUM_SIZE);
+      }
+      final Object[] keys = new Object[size];
+      final Object[] vals = new Object[size];
+      for (int i = 0; i < size; i++) {
+        keys[i] = in.readObject();
+        vals[i] = in.readObject();
+      }
+      for (int i = 0; i < size - 1; i++) {
+        if (keys[i] == null) {
+          throw new java.io.InvalidObjectException(
+              "Null key before the last key in serialized map");
+        }
+      }
+      int distinct = 0;
+      for (int i = 0; i < size; i++) {
+        final int index = indexOf(keys, distinct, keys[i]);
+        if (index < 0) {
+          keys[distinct] = keys[i];
+          vals[distinct++] = vals[i];
+        } else {
+          vals[index] = vals[i];
+        }
+      }
+      map = specialisedMapOf(keys, vals, distinct);
+    }
+
+    private static int indexOf(Object[] keys, int length, Object key) {
+      for (int i = 0; i < length; i++) {
+        if (keys[i].equals(key)) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    private static io.usethesource.capsule.Map.Immutable<Object, Object> specialisedMapOf(
+        Object[] keys, Object[] vals, int length) {
+      switch (length) {
+        case 0:
+          return mapOf();
+        case 1:
+          return mapOf(keys[0], vals[0]);
+        case 2:
+          return mapOf(keys[0], vals[0], keys[1], vals[1]);
+        case 3:
+          return mapOf(keys[0], vals[0], keys[1], vals[1], keys[2], vals[2]);
+        case 4:
+          return mapOf(keys[0], vals[0], keys[1], vals[1], keys[2], vals[2], keys[3], vals[3]);
+        default:
+          return mapOf(keys[0], vals[0], keys[1], vals[1], keys[2], vals[2], keys[3], vals[3],
+              keys[4], vals[4]);
+      }
+    }
+
+    private Object readResolve() {
+      return map;
+    }
+  }
 
   // add method required for property-based test suite
   private static <K, V> io.usethesource.capsule.Map.Immutable<K, V> of() {
@@ -175,6 +335,8 @@ public abstract class AbstractSpecialisedImmutableMap<K, V>
 
 class MapEntry<K, V> implements java.util.Map.Entry<K, V>, java.lang.Cloneable, java.io.Serializable {
 
+  private static final long serialVersionUID = 650965248861797105L;
+
   private final K key1;
   private final V val1;
 
@@ -229,6 +391,8 @@ class MapEntry<K, V> implements java.util.Map.Entry<K, V>, java.lang.Cloneable, 
 
 
 class Map0<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
+
+  private static final long serialVersionUID = 1213531834723560943L;
 
   Map0() {
 
@@ -303,6 +467,8 @@ class Map0<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
 
 class Map1<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
+
+  private static final long serialVersionUID = 3209358545638144388L;
 
   private final K key1;
   private final V val1;
@@ -441,6 +607,8 @@ class Map1<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
 
 class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
+
+  private static final long serialVersionUID = 7356816011098628757L;
 
   private final K key1;
   private final V val1;
@@ -606,6 +774,8 @@ class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
 
 class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
+
+  private static final long serialVersionUID = -1694212254371671470L;
 
   private final K key1;
   private final V val1;
@@ -792,6 +962,8 @@ class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
 
 class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
+
+  private static final long serialVersionUID = -109237555388188225L;
 
   private final K key1;
   private final V val1;
@@ -1003,6 +1175,8 @@ class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
 
 class Map5<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
+
+  private static final long serialVersionUID = -8139753245139139420L;
 
   private final K key1;
   private final V val1;

@@ -16,10 +16,159 @@ import java.util.Set;
 import io.usethesource.capsule.util.iterator.EmptySupplierIterator;
 import io.usethesource.capsule.util.iterator.SupplierIterator;
 
+/**
+ * Base class of the immutable sets of zero to five elements, which hold their elements in fields.
+ *
+ * <p>These sets serialize through the nested proxy class
+ * {@code AbstractSpecialisedImmutableSet$SerializationProxy}. The serialized form is format 1, and
+ * later releases read streams of format 1. The proxy writes the format version 1 and the size as
+ * {@code int}s. Then it writes each element in iteration order through {@code writeObject}.
+ * Writing a subclass outside this package throws {@link java.io.NotSerializableException}.
+ *
+ * <p>Reading builds the set with the {@code setOf} method that has one parameter per element.
+ * Equal elements in the stream, for example mutable elements that became equal, collapse to the
+ * first of them. The set then reads back at the smaller size. Reading accepts a {@code null}
+ * element only as the last element, as the {@code setOf} methods do. The empty set reads back as
+ * the instance that {@link #setOf()} returns. Reading throws
+ * {@link java.io.InvalidObjectException} for a stream that:
+ * <ul>
+ *   <li>has another format version,
+ *   <li>has a size below 0 or above 5,
+ *   <li>has a {@code null} element before the last element,
+ *   <li>names one of these classes.
+ * </ul>
+ * Earlier releases wrote streams that name these classes. To migrate such a stream, read it with
+ * the release that wrote it, then write its content as a {@code java.util} collection.
+ *
+ * <p>An element that refers back to its set reads back with a reference to the proxy in place of
+ * the set. Reading throws {@link ClassCastException} if the field that holds this reference has a
+ * type other than {@code Object} or {@code java.io.Serializable}. If an array holds this reference,
+ * reading throws {@link ArrayStoreException} for any other component type.
+ *
+ * <p>Reading calls {@code equals} on pairs of elements, and it does not call {@code hashCode}. The
+ * {@code equals} method can use a field that the stream restores only after the set, for example
+ * in a cycle through the set. Reading can then throw {@link NullPointerException}. If the method
+ * does not throw, the set can keep only one of two elements that are not equal.
+ */
 public abstract class AbstractSpecialisedImmutableSet<K> extends AbstractImmutableSet<K>
     implements io.usethesource.capsule.Set.Immutable<K>, java.lang.Cloneable, java.io.Serializable {
 
+  private static final long serialVersionUID = 1400349751197528499L;
+
   private static io.usethesource.capsule.Set.Immutable EMPTY_SET = new Set0();
+
+  Object writeReplace() {
+    return new SerializationProxy(this);
+  }
+
+  private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+    throw new java.io.NotSerializableException(getClass().getName());
+  }
+
+  private void readObject(java.io.ObjectInputStream in) throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private void readObjectNoData() throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private java.io.InvalidObjectException releasedFormRejected() {
+    return new java.io.InvalidObjectException("This release cannot read a stream that names the "
+        + "class " + getClass().getName() + ". A prior release wrote this stream. Deserialize it "
+        + "with the release that serialized it, then write its content as a java.util "
+        + "collection.");
+  }
+
+  private static final class SerializationProxy implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    private static final int FORMAT_VERSION = 1;
+
+    private static final int MAXIMUM_SIZE = 5;
+
+    private transient io.usethesource.capsule.Set.Immutable<?> set;
+
+    SerializationProxy(io.usethesource.capsule.Set.Immutable<?> set) {
+      this.set = set;
+    }
+
+    private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+      out.defaultWriteObject();
+      out.writeInt(FORMAT_VERSION);
+      out.writeInt(set.size());
+      for (Object key : set) {
+        out.writeObject(key);
+      }
+    }
+
+    private void readObject(java.io.ObjectInputStream in)
+        throws java.io.IOException, ClassNotFoundException {
+      in.defaultReadObject();
+      final int version = in.readInt();
+      if (version != FORMAT_VERSION) {
+        throw new java.io.InvalidObjectException(
+            "Unsupported serialized set format version " + version);
+      }
+      final int size = in.readInt();
+      if (size < 0) {
+        throw new java.io.InvalidObjectException("Negative serialized set size " + size);
+      }
+      if (size > MAXIMUM_SIZE) {
+        throw new java.io.InvalidObjectException(
+            "Serialized specialised set size " + size + " exceeds " + MAXIMUM_SIZE);
+      }
+      final Object[] keys = new Object[size];
+      for (int i = 0; i < size; i++) {
+        keys[i] = in.readObject();
+      }
+      for (int i = 0; i < size - 1; i++) {
+        if (keys[i] == null) {
+          throw new java.io.InvalidObjectException(
+              "Null element before the last element in serialized set");
+        }
+      }
+      int distinct = 0;
+      for (int i = 0; i < size; i++) {
+        if (indexOf(keys, distinct, keys[i]) < 0) {
+          keys[distinct++] = keys[i];
+        }
+      }
+      set = specialisedSetOf(keys, distinct);
+    }
+
+    private static int indexOf(Object[] keys, int length, Object key) {
+      for (int i = 0; i < length; i++) {
+        if (keys[i].equals(key)) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    private static io.usethesource.capsule.Set.Immutable<Object> specialisedSetOf(Object[] keys,
+        int length) {
+      switch (length) {
+        case 0:
+          return setOf();
+        case 1:
+          return setOf(keys[0]);
+        case 2:
+          return setOf(keys[0], keys[1]);
+        case 3:
+          return setOf(keys[0], keys[1], keys[2]);
+        case 4:
+          return setOf(keys[0], keys[1], keys[2], keys[3]);
+        default:
+          return setOf(keys[0], keys[1], keys[2], keys[3], keys[4]);
+      }
+    }
+
+    private Object readResolve() {
+      return set;
+    }
+  }
 
   // add method required for property-based test suite
   private static <K> io.usethesource.capsule.Set.Immutable<K> of() {
@@ -186,6 +335,8 @@ public abstract class AbstractSpecialisedImmutableSet<K> extends AbstractImmutab
 
 class Set0<K> extends AbstractSpecialisedImmutableSet<K> {
 
+  private static final long serialVersionUID = -2254698396860147407L;
+
   Set0() {
 
   }
@@ -239,6 +390,8 @@ class Set0<K> extends AbstractSpecialisedImmutableSet<K> {
 
 
 class Set1<K> extends AbstractSpecialisedImmutableSet<K> {
+
+  private static final long serialVersionUID = -7835735166411930799L;
 
   private final K key1;
 
@@ -351,6 +504,8 @@ class Set1<K> extends AbstractSpecialisedImmutableSet<K> {
 
 
 class Set2<K> extends AbstractSpecialisedImmutableSet<K> {
+
+  private static final long serialVersionUID = -1475462459243821122L;
 
   private final K key1;
   private final K key2;
@@ -482,6 +637,8 @@ class Set2<K> extends AbstractSpecialisedImmutableSet<K> {
 
 
 class Set3<K> extends AbstractSpecialisedImmutableSet<K> {
+
+  private static final long serialVersionUID = -4341389875956226613L;
 
   private final K key1;
   private final K key2;
@@ -628,6 +785,8 @@ class Set3<K> extends AbstractSpecialisedImmutableSet<K> {
 
 
 class Set4<K> extends AbstractSpecialisedImmutableSet<K> {
+
+  private static final long serialVersionUID = 8851904014884215652L;
 
   private final K key1;
   private final K key2;
@@ -791,6 +950,8 @@ class Set4<K> extends AbstractSpecialisedImmutableSet<K> {
 
 
 class Set5<K> extends AbstractSpecialisedImmutableSet<K> {
+
+  private static final long serialVersionUID = -2479430080444910165L;
 
   private final K key1;
   private final K key2;
