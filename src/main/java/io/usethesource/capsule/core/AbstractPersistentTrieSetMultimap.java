@@ -24,6 +24,8 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
 
   private static final long serialVersionUID = 42L;
 
+  private static final java.io.ObjectStreamField[] serialPersistentFields = {};
+
   protected static final boolean DEBUG = false;
 
   protected final R rootNode;
@@ -47,6 +49,25 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
       assert keySetHashCode == keySetHashCode(rootNode);
       assert keySetSize == keySetSize(rootNode);
     }
+  }
+
+  private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+    throw new java.io.NotSerializableException(getClass().getName());
+  }
+
+  private void readObject(java.io.ObjectInputStream in) throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private void readObjectNoData() throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private java.io.InvalidObjectException releasedFormRejected() {
+    return new java.io.InvalidObjectException("This release cannot read a stream that names the "
+        + "class " + getClass().getName() + ". A prior release wrote this stream. Deserialize it "
+        + "with the release that serialized it, then write its content as a java.util "
+        + "collection.");
   }
 
   @Override
