@@ -30,9 +30,53 @@ import io.usethesource.capsule.core.trie.ArrayView;
 import io.usethesource.capsule.core.trie.SetNode;
 import io.usethesource.capsule.core.trie.SetNodeResult;
 
+/**
+ * Persistent trie-based set implementing the CHAMP encoding.
+ *
+ * <p>A set serializes through the nested proxy class {@code PersistentTrieSet$SerializationProxy}.
+ * The serialized form is format 1, and later releases read streams of format 1. The proxy writes
+ * the format version 1 and the size as {@code int}s. Then it writes each element in iteration
+ * order through {@code writeObject}. The stream holds no hash codes and no trie nodes. Writing a
+ * subclass of this class, or the transient that {@link #asTransient()} returns, throws
+ * {@link java.io.NotSerializableException}.
+ *
+ * <p>The reading JVM computes the hash codes again, so a read in another JVM finds elements with
+ * identity hash codes, for example enum constants. Equal elements in the stream, for example
+ * mutable elements that became equal, collapse to the first of them. The empty set reads back as
+ * the instance that {@link #of()} returns. Reading throws {@link java.io.InvalidObjectException}
+ * for a stream that:
+ * <ul>
+ *   <li>has another format version,
+ *   <li>has a negative size or a {@code null} element,
+ *   <li>names this class.
+ * </ul>
+ * Earlier releases wrote streams that name this class. To migrate such a stream, read it with the
+ * release that wrote it, then write its content as a {@code java.util} collection.
+ *
+ * <p>An element that refers back to its set reads back with a reference to the proxy in place of
+ * the set. Reading throws {@link ClassCastException} if the field that holds this reference has a
+ * type other than {@code Object} or {@code java.io.Serializable}. If an array holds this reference,
+ * reading throws {@link ArrayStoreException} for any other component type.
+ *
+ * <p>Reading calls {@code hashCode} on each element and can call {@code equals} on it, as
+ * {@link java.util.HashSet} does. These methods can use a field that the stream restores only
+ * after the set, for example in a cycle through the set. Reading can then throw
+ * {@link NullPointerException}. If the methods do not throw, the set can keep only one of two
+ * elements that are not equal. It can also fail to find an element, and its {@code equals} method
+ * can return {@code false} for a set with the same elements.
+ *
+ * <p>Reading {@code n} elements with equal hash codes takes time quadratic in {@code n}, as
+ * inserting them does. To limit the time to read a stream from an untrusted source, limit the
+ * number of bytes that reading takes from it. The time can grow with the square of that limit. A
+ * {@link java.io.ObjectInputFilter} can also limit the number of objects or bytes. The filter does
+ * not run for strings. So for a set of strings, the filter can reject the stream only after the
+ * whole read.
+ */
 public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializable {
 
   private static final long serialVersionUID = 42L;
+
+  private static final java.io.ObjectStreamField[] serialPersistentFields = {};
 
   private static final CompactSetNode EMPTY_NODE = new BitmapIndexedSetNode<>(null,
       0, 0, new Object[]{});
@@ -51,6 +95,78 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
     this.cachedSize = cachedSize;
     if (DEBUG) {
       assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+    }
+  }
+
+  private Object writeReplace() {
+    return new SerializationProxy(this);
+  }
+
+  private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+    throw new java.io.NotSerializableException(getClass().getName());
+  }
+
+  private void readObject(java.io.ObjectInputStream in) throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private void readObjectNoData() throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private java.io.InvalidObjectException releasedFormRejected() {
+    return new java.io.InvalidObjectException("This release cannot read a stream that names the "
+        + "class " + getClass().getName() + ". A prior release wrote this stream. Deserialize it "
+        + "with the release that serialized it, then write its content as a java.util "
+        + "collection.");
+  }
+
+  private static final class SerializationProxy implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    private static final int FORMAT_VERSION = 1;
+
+    private transient Set.Immutable<?> set;
+
+    SerializationProxy(Set.Immutable<?> set) {
+      this.set = set;
+    }
+
+    private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+      out.defaultWriteObject();
+      out.writeInt(FORMAT_VERSION);
+      out.writeInt(set.size());
+      for (Object key : set) {
+        out.writeObject(key);
+      }
+    }
+
+    private void readObject(java.io.ObjectInputStream in)
+        throws java.io.IOException, ClassNotFoundException {
+      in.defaultReadObject();
+      final int version = in.readInt();
+      if (version != FORMAT_VERSION) {
+        throw new java.io.InvalidObjectException(
+            "Unsupported serialized set format version " + version);
+      }
+      final int size = in.readInt();
+      if (size < 0) {
+        throw new java.io.InvalidObjectException("Negative serialized set size " + size);
+      }
+      final Set.Transient<Object> builder = PersistentTrieSet.transientOf();
+      for (int i = 0; i < size; i++) {
+        final Object key = in.readObject();
+        if (key == null) {
+          throw new java.io.InvalidObjectException("Null element in serialized set");
+        }
+        builder.__insert(key);
+      }
+      set = size == 0 ? PersistentTrieSet.of() : builder.freeze();
+    }
+
+    private Object readResolve() {
+      return set;
     }
   }
 
@@ -537,10 +653,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
   }
 
   protected static abstract class AbstractSetNode<K> implements
-      SetNode<K, AbstractSetNode<K>>, Iterable<K>,
-      java.io.Serializable {
-
-    private static final long serialVersionUID = 42L;
+      SetNode<K, AbstractSetNode<K>>, Iterable<K> {
 
     static final int TUPLE_LENGTH = 1;
 
