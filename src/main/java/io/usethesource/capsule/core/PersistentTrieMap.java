@@ -30,10 +30,54 @@ import io.usethesource.capsule.core.trie.MapNodeResult;
 
 import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutableMap.entryOf;
 
+/**
+ * Persistent trie-based map implementing the CHAMP encoding.
+ *
+ * <p>A map serializes through the nested proxy class {@code PersistentTrieMap$SerializationProxy}.
+ * The serialized form is format 1, and later releases read streams of format 1. The proxy writes
+ * the format version 1 and the size as {@code int}s. Then it writes each key and its value in
+ * iteration order through {@code writeObject}. The stream holds no hash codes and no trie nodes.
+ * Writing a subclass of this class, or the transient that {@link #asTransient()} returns, throws
+ * {@link java.io.NotSerializableException}.
+ *
+ * <p>The reading JVM computes the hash codes again, so a read in another JVM finds keys with
+ * identity hash codes, for example enum constants. For equal keys in the stream, for example
+ * mutable keys that became equal, the map keeps the first key and the last value. The empty map
+ * reads back as the instance that {@link #of()} returns. Reading throws
+ * {@link java.io.InvalidObjectException} for a stream that:
+ * <ul>
+ *   <li>has another format version,
+ *   <li>has a negative size, a {@code null} key or a {@code null} value,
+ *   <li>names this class.
+ * </ul>
+ * Earlier releases wrote streams that name this class. To migrate such a stream, read it with the
+ * release that wrote it, then write its content as a {@code java.util} collection.
+ *
+ * <p>A key or value that refers back to its map reads back with a reference to the proxy in place
+ * of the map. Reading throws {@link ClassCastException} if the field that holds this reference has
+ * a type other than {@code Object} or {@code java.io.Serializable}. If an array holds this
+ * reference, reading throws {@link ArrayStoreException} for any other component type.
+ *
+ * <p>Reading calls {@code hashCode} on each key and can call {@code equals} on it, as
+ * {@link java.util.HashMap} does. Unlike {@code HashMap}, it also calls {@code hashCode} on each
+ * value. These methods can use a field that the stream restores only after the map, for example
+ * in a cycle through the map. Reading can then throw {@link NullPointerException}. If the methods
+ * do not throw, the map can keep only one of two keys that are not equal. It can also fail to find
+ * a key, and its {@code equals} method can return {@code false} for a map with the same entries.
+ *
+ * <p>Reading {@code n} keys with equal hash codes takes time quadratic in {@code n}, as putting
+ * them does. To limit the time to read a stream from an untrusted source, limit the number of bytes
+ * that reading takes from it. The time can grow with the square of that limit. A
+ * {@link java.io.ObjectInputFilter} can also limit the number of objects or bytes. The filter does
+ * not run for strings. So for a map whose keys and values are strings, the filter can reject the
+ * stream only after the whole read.
+ */
 public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immutable<K, V>,
     java.io.Serializable {
 
   private static final long serialVersionUID = 42L;
+
+  private static final java.io.ObjectStreamField[] serialPersistentFields = {};
 
   private static final CompactMapNode EMPTY_NODE = new BitmapIndexedMapNode<>(null, (0), (0),
       new Object[]{});
@@ -52,6 +96,88 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     this.cachedSize = cachedSize;
     if (DEBUG) {
       assert checkHashCodeAndSize(cachedHashCode, cachedSize);
+    }
+  }
+
+  private Object writeReplace() {
+    return new SerializationProxy(this);
+  }
+
+  private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+    throw new java.io.NotSerializableException(getClass().getName());
+  }
+
+  private void readObject(java.io.ObjectInputStream in) throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private void readObjectNoData() throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private java.io.InvalidObjectException releasedFormRejected() {
+    return new java.io.InvalidObjectException("This release cannot read a stream that names the "
+        + "class " + getClass().getName() + ". A prior release wrote this stream. Deserialize it "
+        + "with the release that serialized it, then write its content as a java.util "
+        + "collection.");
+  }
+
+  private static final class SerializationProxy implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    private static final int FORMAT_VERSION = 1;
+
+    private transient io.usethesource.capsule.Map.Immutable<?, ?> map;
+
+    SerializationProxy(io.usethesource.capsule.Map.Immutable<?, ?> map) {
+      this.map = map;
+    }
+
+    private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+      out.defaultWriteObject();
+      out.writeInt(FORMAT_VERSION);
+      out.writeInt(map.size());
+      for (Iterator<? extends Map.Entry<?, ?>> it = map.entryIterator(); it.hasNext(); ) {
+        final Map.Entry<?, ?> entry = it.next();
+        if (entry.getValue() == null) {
+          throw new java.io.NotSerializableException("Null value in map");
+        }
+        out.writeObject(entry.getKey());
+        out.writeObject(entry.getValue());
+      }
+    }
+
+    private void readObject(java.io.ObjectInputStream in)
+        throws java.io.IOException, ClassNotFoundException {
+      in.defaultReadObject();
+      final int version = in.readInt();
+      if (version != FORMAT_VERSION) {
+        throw new java.io.InvalidObjectException(
+            "Unsupported serialized map format version " + version);
+      }
+      final int size = in.readInt();
+      if (size < 0) {
+        throw new java.io.InvalidObjectException("Negative serialized map size " + size);
+      }
+      final io.usethesource.capsule.Map.Transient<Object, Object> builder =
+          PersistentTrieMap.transientOf();
+      for (int i = 0; i < size; i++) {
+        final Object key = in.readObject();
+        final Object value = in.readObject();
+        if (key == null) {
+          throw new java.io.InvalidObjectException("Null key in serialized map");
+        }
+        if (value == null) {
+          throw new java.io.InvalidObjectException("Null value in serialized map");
+        }
+        builder.__put(key, value);
+      }
+      map = size == 0 ? PersistentTrieMap.of() : builder.freeze();
+    }
+
+    private Object readResolve() {
+      return map;
     }
   }
 
@@ -514,9 +640,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     return rootNode;
   }
 
-  // Shares the key array of a collision node for TrieMapOverlay. A static method of this class,
-  // unlike a non-private method of HashCollisionMapNode, keeps the default serialVersionUID of
-  // that class, so that streams of earlier releases still deserialize.
+  // Shares the key array of a collision node for TrieMapOverlay.
   static <K, V> CompactMapNode<K, V> collisionNodeWithValues(
       final CompactMapNode<K, V> node, final V[] vals) {
     final HashCollisionMapNode<K, V> collisions = (HashCollisionMapNode<K, V>) node;
@@ -622,10 +746,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
   // TODO: support {@code Iterable} interface like AbstractSetNode
   protected static abstract class AbstractMapNode<K, V> implements
-      MapNode<K, V, AbstractMapNode<K, V>>,
-      java.io.Serializable {
-
-    private static final long serialVersionUID = 42L;
+      MapNode<K, V, AbstractMapNode<K, V>> {
 
     static final int TUPLE_LENGTH = 2;
 
