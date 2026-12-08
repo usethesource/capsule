@@ -26,6 +26,7 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import io.usethesource.capsule.SetMultimap;
+import io.usethesource.capsule.annotation.Experimental;
 import io.usethesource.capsule.core.PersistentTrieSetMultimap.AbstractSetMultimapNode;
 import io.usethesource.capsule.core.trie.ArrayView;
 import io.usethesource.capsule.core.trie.EitherSingletonOrCollection;
@@ -55,6 +56,60 @@ import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutab
 
 /**
  * Persistent trie-based set multi-map implementing the HCHAMP encoding.
+ *
+ * <p>A multimap serializes through the nested proxy class
+ * {@code PersistentTrieSetMultimap$SerializationProxy}. The serialized form is {@link Experimental}
+ * and can change in any release. The proxy writes the format version 1 and the number of keys as
+ * {@code int}s. Then, for each key in iteration order, it writes:
+ * <ul>
+ *   <li>the key through {@code writeObject},
+ *   <li>the number of its values as an {@code int},
+ *   <li>each of these values through {@code writeObject}.
+ * </ul>
+ * The stream holds no hash codes and no trie nodes. Writing throws
+ * {@link java.io.NotSerializableException} for:
+ * <ul>
+ *   <li>a subclass of this class,
+ *   <li>the transient that {@link #asTransient()} returns,
+ *   <li>a multimap that holds a {@code null} value, which {@code __put} and {@code __insert} with
+ *       a value set can build.
+ * </ul>
+ *
+ * <p>The reading JVM computes the hash codes again, so a read in another JVM finds keys with
+ * identity hash codes, for example enum constants. A stream can hold equal keys, or equal values
+ * of a key, for example mutable keys or values that became equal. Equal values of a key collapse
+ * to the first of them. The values of equal keys join under the first key, as {@code __insert}
+ * does. The stream does not hold the class of a value set. The empty multimap reads back as the
+ * instance that {@link #of()} returns. Reading throws {@link java.io.InvalidObjectException} for a
+ * stream that:
+ * <ul>
+ *   <li>has another format version,
+ *   <li>has a negative number of keys, or a key with fewer than one value,
+ *   <li>has a {@code null} key or a {@code null} value,
+ *   <li>names this class.
+ * </ul>
+ * Earlier releases wrote streams that name this class. To migrate such a stream, read it with the
+ * release that wrote it, then write its content as a {@code java.util} collection.
+ *
+ * <p>A key or value that refers back to its multimap reads back with a reference to the proxy in
+ * place of the multimap. Reading throws {@link ClassCastException} if the field that holds this
+ * reference has a type other than {@code Object} or {@code java.io.Serializable}. If an array
+ * holds this reference, reading throws {@link ArrayStoreException} for any other component type.
+ *
+ * <p>Reading calls {@code hashCode} on each key and can call {@code equals} on it, as
+ * {@link java.util.HashMap} does. It can call both methods on each value. These methods can use a
+ * field that the stream restores only after the multimap, for example in a cycle through the
+ * multimap. Reading can then throw {@link NullPointerException}, either directly or as the root
+ * cause of a {@link RuntimeException}. If the methods do not throw, the values of two keys that are
+ * not equal can join under one key. The multimap can also fail to find a key, and its
+ * {@code equals} method can return {@code false} for a multimap with the same entries.
+ *
+ * <p>Reading {@code n} keys, or {@code n} values of one key, with equal hash codes takes time
+ * quadratic in {@code n}, as inserting them does. To limit the time to read a stream from an
+ * untrusted source, limit the number of bytes that reading takes from it. The time can grow with
+ * the square of that limit. A {@link java.io.ObjectInputFilter} can also limit the number of
+ * objects or bytes. The filter does not run for strings. So for a multimap whose keys and values
+ * are strings, the filter can reject the stream only after the whole read.
  */
 public class PersistentTrieSetMultimap<K, V> extends
     AbstractPersistentTrieSetMultimap<K, V, io.usethesource.capsule.Set.Immutable<V>, AbstractSetMultimapNode<K, V>>
@@ -89,6 +144,130 @@ public class PersistentTrieSetMultimap<K, V> extends
   @Override
   protected final PersistentTrieSetMultimap<K, V> wrap(AbstractSetMultimapNode<K, V> rootNode, int cachedSize, int keySetHashCode, int keySetSize) {
     return new PersistentTrieSetMultimap(rootNode, cachedSize, keySetHashCode, keySetSize);
+  }
+
+  private Object writeReplace() {
+    return new SerializationProxy(this);
+  }
+
+  static void writeGroups(java.io.ObjectOutputStream out, SetMultimap<?, ?> multimap,
+      String family) throws java.io.IOException {
+    int groupCount = 0;
+    Object groupKey = null;
+    for (Iterator<?> it = multimap.tupleIterator((key, value) -> key); it.hasNext(); ) {
+      final Object key = it.next();
+      if (groupCount == 0 || !Objects.equals(groupKey, key)) {
+        groupCount++;
+        groupKey = key;
+      }
+    }
+    out.writeInt(groupCount);
+    final List<Object> values = new java.util.ArrayList<>();
+    // A lookup by key misses a key whose hash code changed after it was inserted.
+    for (Iterator<? extends Map.Entry<?, ?>> it = multimap.entryIterator(); it.hasNext(); ) {
+      final Map.Entry<?, ?> entry = it.next();
+      if (values.isEmpty()) {
+        groupKey = entry.getKey();
+      } else if (!Objects.equals(groupKey, entry.getKey())) {
+        writeGroup(out, groupKey, values, family);
+        values.clear();
+        groupKey = entry.getKey();
+      }
+      values.add(entry.getValue());
+    }
+    if (!values.isEmpty()) {
+      writeGroup(out, groupKey, values, family);
+    }
+  }
+
+  private static void writeGroup(java.io.ObjectOutputStream out, Object key,
+      List<Object> values, String family) throws java.io.IOException {
+    out.writeObject(key);
+    out.writeInt(values.size());
+    for (Object value : values) {
+      if (value == null) {
+        throw new java.io.NotSerializableException("Null value in " + family);
+      }
+      out.writeObject(value);
+    }
+  }
+
+  static void readGroups(java.io.ObjectInputStream in, SetMultimap.Transient<Object, Object> builder,
+      String family) throws java.io.IOException, ClassNotFoundException {
+    final int keyCount = in.readInt();
+    if (keyCount < 0) {
+      throw new java.io.InvalidObjectException(
+          "Negative serialized " + family + " key count " + keyCount);
+    }
+    for (int k = 0; k < keyCount; k++) {
+      final Object key = in.readObject();
+      final int valueCount = in.readInt();
+      if (key == null) {
+        throw new java.io.InvalidObjectException("Null key in serialized " + family);
+      }
+      if (valueCount < 1) {
+        throw new java.io.InvalidObjectException(
+            "Serialized " + family + " key with value count " + valueCount);
+      }
+      if (valueCount == 1 || builder.containsKey(key)) {
+        for (int v = 0; v < valueCount; v++) {
+          builder.__insert(key, readValue(in, family));
+        }
+      } else {
+        // A set that a transient builds keeps a reference to the mutator of the transient.
+        io.usethesource.capsule.Set.Immutable<Object> values =
+            PersistentTrieSet.of(readValue(in, family));
+        for (int v = 1; v < valueCount; v++) {
+          values = values.__insert(readValue(in, family));
+        }
+        builder.__put(key, values);
+      }
+    }
+  }
+
+  private static Object readValue(java.io.ObjectInputStream in, String family)
+      throws java.io.IOException, ClassNotFoundException {
+    final Object value = in.readObject();
+    if (value == null) {
+      throw new java.io.InvalidObjectException("Null value in serialized " + family);
+    }
+    return value;
+  }
+
+  private static final class SerializationProxy implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    private static final int FORMAT_VERSION = 1;
+
+    private transient SetMultimap.Immutable<?, ?> multimap;
+
+    SerializationProxy(SetMultimap.Immutable<?, ?> multimap) {
+      this.multimap = multimap;
+    }
+
+    private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+      out.defaultWriteObject();
+      out.writeInt(FORMAT_VERSION);
+      writeGroups(out, multimap, "multimap");
+    }
+
+    private void readObject(java.io.ObjectInputStream in)
+        throws java.io.IOException, ClassNotFoundException {
+      in.defaultReadObject();
+      final int version = in.readInt();
+      if (version != FORMAT_VERSION) {
+        throw new java.io.InvalidObjectException(
+            "Unsupported serialized multimap format version " + version);
+      }
+      final SetMultimap.Transient<Object, Object> builder = PersistentTrieSetMultimap.transientOf();
+      readGroups(in, builder, "multimap");
+      multimap = builder.isEmpty() ? PersistentTrieSetMultimap.of() : builder.freeze();
+    }
+
+    private Object readResolve() {
+      return multimap;
+    }
   }
 
   public static final <K, V> SetMultimap.Immutable<K, V> of() {
@@ -175,10 +354,7 @@ public class PersistentTrieSetMultimap<K, V> extends
   }
 
   protected static abstract class AbstractSetMultimapNode<K, V> implements
-      MultimapNode<K, V, io.usethesource.capsule.Set.Immutable<V>, AbstractSetMultimapNode<K, V>>,
-      java.io.Serializable {
-
-    private static final long serialVersionUID = 42L;
+      MultimapNode<K, V, io.usethesource.capsule.Set.Immutable<V>, AbstractSetMultimapNode<K, V>> {
 
     static final int TUPLE_LENGTH = 2;
 

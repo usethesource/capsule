@@ -16,11 +16,66 @@ import java.util.stream.Stream;
 import io.usethesource.capsule.BinaryRelation;
 import io.usethesource.capsule.Set;
 import io.usethesource.capsule.SetMultimap;
+import io.usethesource.capsule.annotation.Experimental;
 
+/**
+ * Persistent binary relation that keeps a forward and an inverse set multimap.
+ *
+ * <p>A relation serializes through the nested proxy class
+ * {@code PersistentBidirectionalTrieSetMultimap$SerializationProxy}. The serialized form is
+ * {@link Experimental} and can change in any release. The proxy writes the format version 1 as an
+ * {@code int}. Then it writes the forward direction in the form of
+ * {@link PersistentTrieSetMultimap}: the number of keys, then each key with its values. The stream
+ * does not hold the inverse direction. Writing throws {@link java.io.NotSerializableException}
+ * for:
+ * <ul>
+ *   <li>a subclass of this class,
+ *   <li>the transient that {@link #asTransient()} returns,
+ *   <li>a relation whose forward direction holds a {@code null} value.
+ * </ul>
+ *
+ * <p>Reading builds the forward direction as {@code PersistentTrieSetMultimap} reads it, with the
+ * same collapse of equal keys and values. Then it builds the inverse from the forward direction,
+ * and the inverse holds the key instances of the forward direction. A relation whose inverse does
+ * not match its forward direction reads back with the inverse of its forward direction. The empty
+ * relation reads back as a relation of the empty multimaps that
+ * {@link PersistentTrieSetMultimap#of()} returns. Reading throws
+ * {@link java.io.InvalidObjectException} for a stream that:
+ * <ul>
+ *   <li>has another format version,
+ *   <li>has a negative number of keys, or a key with fewer than one value,
+ *   <li>has a {@code null} key or a {@code null} value,
+ *   <li>names this class.
+ * </ul>
+ * Earlier releases wrote streams that name this class. To migrate such a stream, read it with the
+ * release that wrote it, then write its content as a {@code java.util} collection.
+ *
+ * <p>A key or value that refers back to its relation reads back with a reference to the proxy in
+ * place of the relation. Reading throws {@link ClassCastException} if the field that holds this
+ * reference has a type other than {@code Object} or {@code java.io.Serializable}. If an array
+ * holds this reference, reading throws {@link ArrayStoreException} for any other component type.
+ *
+ * <p>Reading calls {@code hashCode} on each key and each value and can call {@code equals} on
+ * them, as {@link java.util.HashMap} does on its keys. These methods can use a field that the
+ * stream restores only after the relation, for example in a cycle through the relation. Reading
+ * can then throw {@link NullPointerException}, either directly or as the root cause of a
+ * {@link RuntimeException}. If the methods do not throw, the values of two keys that are not equal
+ * can join under one key. The relation can also fail to find a key, and its {@code equals} method
+ * can return {@code false} for a relation with the same entries.
+ *
+ * <p>Reading {@code n} keys or values with equal hash codes takes time quadratic in {@code n}, as
+ * inserting them does. To limit the time to read a stream from an untrusted source, limit the
+ * number of bytes that reading takes from it. The time can grow with the square of that limit. A
+ * {@link java.io.ObjectInputFilter} can also limit the number of objects or bytes. The filter does
+ * not run for strings. So for a relation whose keys and values are strings, the filter can reject
+ * the stream only after the whole read.
+ */
 public class PersistentBidirectionalTrieSetMultimap<K, V> implements
     BinaryRelation.Immutable<K, V>, java.io.Serializable {
 
   private static final long serialVersionUID = 42L;
+
+  private static final java.io.ObjectStreamField[] serialPersistentFields = {};
 
   private final SetMultimap.Immutable<K, V> fwd;
   private final SetMultimap.Immutable<V, K> bwd;
@@ -29,6 +84,70 @@ public class PersistentBidirectionalTrieSetMultimap<K, V> implements
       final SetMultimap.Immutable<V, K> bwd) {
     this.fwd = fwd;
     this.bwd = bwd;
+  }
+
+  private Object writeReplace() {
+    return new SerializationProxy(this);
+  }
+
+  private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+    throw new java.io.NotSerializableException(getClass().getName());
+  }
+
+  private void readObject(java.io.ObjectInputStream in) throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private void readObjectNoData() throws java.io.InvalidObjectException {
+    throw releasedFormRejected();
+  }
+
+  private java.io.InvalidObjectException releasedFormRejected() {
+    return new java.io.InvalidObjectException("This release cannot read a stream that names the "
+        + "class " + getClass().getName() + ". A prior release wrote this stream. Deserialize it "
+        + "with the release that serialized it, then write its content as a java.util "
+        + "collection.");
+  }
+
+  private static final class SerializationProxy implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    private static final int FORMAT_VERSION = 1;
+
+    private transient BinaryRelation.Immutable<?, ?> relation;
+
+    SerializationProxy(BinaryRelation.Immutable<?, ?> relation) {
+      this.relation = relation;
+    }
+
+    private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
+      out.defaultWriteObject();
+      out.writeInt(FORMAT_VERSION);
+      PersistentTrieSetMultimap.writeGroups(out, relation.toSetMultimap(), "relation");
+    }
+
+    private void readObject(java.io.ObjectInputStream in)
+        throws java.io.IOException, ClassNotFoundException {
+      in.defaultReadObject();
+      final int version = in.readInt();
+      if (version != FORMAT_VERSION) {
+        throw new java.io.InvalidObjectException(
+            "Unsupported serialized relation format version " + version);
+      }
+      final SetMultimap.Transient<Object, Object> builder = PersistentTrieSetMultimap.transientOf();
+      PersistentTrieSetMultimap.readGroups(in, builder, "relation");
+      if (builder.isEmpty()) {
+        relation = PersistentBidirectionalTrieSetMultimap.of();
+      } else {
+        final SetMultimap.Immutable<Object, Object> forward = builder.freeze();
+        relation = new PersistentBidirectionalTrieSetMultimap<>(forward, forward.inverseMap());
+      }
+    }
+
+    private Object readResolve() {
+      return relation;
+    }
   }
 
   public static final <K, V> BinaryRelation.Immutable<K, V> of() {
