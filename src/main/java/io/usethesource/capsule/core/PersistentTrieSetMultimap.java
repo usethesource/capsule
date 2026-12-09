@@ -862,7 +862,7 @@ public class PersistentTrieSetMultimap<K, V> extends
 
           // migrate from singleton to collection
           final io.usethesource.capsule.Set.Immutable<V> mergedValues = values.__insert(currentVal);
-          final int sizeDelta = 2 * values.size() - mergedValues.size();
+          final int sizeDelta = mergedValues.size() - 1;
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_VALUE_COLLECTION), sizeDelta);
           return copyAndMigrateFromSingletonToCollection(mutator, bitpos, currentKey, mergedValues);
