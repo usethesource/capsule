@@ -1,0 +1,139 @@
+/**
+ * Copyright (c) Michael Steindorfer <Centrum Wiskunde & Informatica> and Contributors.
+ * All rights reserved.
+ *
+ * This file is licensed under the BSD 2-Clause License, which accompanies this project
+ * and is available under https://opensource.org/licenses/BSD-2-Clause.
+ */
+package io.usethesource.capsule.core;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+
+import java.util.HashMap;
+import java.util.Iterator;
+
+import io.usethesource.capsule.Map;
+import io.usethesource.capsule.generators.CollidableInteger;
+import org.junit.Test;
+
+public class PersistentTrieMapTransientTest {
+
+  private static final class HashCodeFailure extends RuntimeException {
+  }
+
+  private static final class UnhashableValue {
+    @Override
+    public int hashCode() {
+      throw new HashCodeFailure();
+    }
+
+    @Override
+    public String toString() {
+      return "UnhashableValue";
+    }
+  }
+
+  private static CollidableInteger key(int value) {
+    return new CollidableInteger(value, value);
+  }
+
+  private static CollidableInteger collidingKey(int value) {
+    return new CollidableInteger(value, 1);
+  }
+
+  private static final CollidableInteger[] NODE_KEYS = {key(1), key(2), key(33)};
+
+  private static final CollidableInteger[] COLLISION_KEYS = {collidingKey(11), collidingKey(12)};
+
+  @Test
+  public void nullValueForExistingKeyLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(2), null, NullPointerException.class);
+  }
+
+  @Test
+  public void nullValueForNewKeyLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(65), null, NullPointerException.class);
+  }
+
+  @Test
+  public void nullValueForExistingKeyInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11), null,
+        NullPointerException.class);
+  }
+
+  @Test
+  public void nullValueForNewKeyInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(13), null,
+        NullPointerException.class);
+  }
+
+  @Test
+  public void failingValueHashCodeForExistingKeyLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(2), new UnhashableValue(),
+        HashCodeFailure.class);
+  }
+
+  @Test
+  public void failingValueHashCodeForNewKeyLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(65), new UnhashableValue(),
+        HashCodeFailure.class);
+  }
+
+  @Test
+  public void failingValueHashCodeForExistingKeyInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11),
+        new UnhashableValue(), HashCodeFailure.class);
+  }
+
+  @Test
+  public void failingValueHashCodeForNewKeyInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(13),
+        new UnhashableValue(), HashCodeFailure.class);
+  }
+
+  private static void assertFailedPutLeavesTransientUnchanged(final CollidableInteger[] keys,
+      final CollidableInteger key, final Object value,
+      final Class<? extends RuntimeException> failure) {
+    final java.util.Map<CollidableInteger, Object> expected = new HashMap<>();
+    final Map.Transient<CollidableInteger, Object> map = PersistentTrieMap.transientOf();
+    Map.Immutable<CollidableInteger, Object> reference = PersistentTrieMap.of();
+
+    for (CollidableInteger k : keys) {
+      final String v = "value " + k.value();
+      expected.put(k, v);
+      map.__put(k, v);
+      reference = reference.__put(k, v);
+    }
+
+    assertThrows(failure, () -> map.__put(key, value));
+
+    assertSameEntries("transient", expected, key, value, map);
+
+    final Map.Immutable<CollidableInteger, Object> frozen = map.freeze();
+    assertSameEntries("frozen map", expected, key, value, frozen);
+    assertEquals("frozen map", reference, frozen);
+  }
+
+  private static void assertSameEntries(final String label,
+      final java.util.Map<CollidableInteger, Object> expected, final CollidableInteger key,
+      final Object value, final Map<CollidableInteger, Object> actual) {
+    assertEquals(label + " size", expected.size(), actual.size());
+
+    final java.util.Map<Object, Object> iterated = new HashMap<>();
+    int count = 0;
+    for (Iterator<java.util.Map.Entry<CollidableInteger, Object>> it = actual.entryIterator();
+        it.hasNext(); count++) {
+      final java.util.Map.Entry<CollidableInteger, Object> entry = it.next();
+      iterated.put(entry.getKey(), entry.getValue());
+    }
+    assertEquals(label + " iterated entries", expected, iterated);
+    assertEquals(label + " iterated count", expected.size(), count);
+
+    assertEquals(label + " get", expected.get(key), actual.get(key));
+    assertEquals(label + " containsKey", expected.containsKey(key), actual.containsKey(key));
+    assertFalse(label + " containsValue", actual.containsValue(value));
+    assertEquals(label + " hashCode", expected.hashCode(), actual.hashCode());
+  }
+}

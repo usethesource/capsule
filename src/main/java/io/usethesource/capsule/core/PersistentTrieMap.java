@@ -1974,6 +1974,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       }
 
       final int keyHash = key.hashCode();
+      final int valHashNew = val.hashCode();
       final MapNodeResult<K, V> details = MapNodeResult.unchanged();
 
       final AbstractMapNode<K, V> newRootNode =
@@ -1984,7 +1985,6 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
           final V old = details.getReplacedValue();
 
           final int valHashOld = old.hashCode();
-          final int valHashNew = val.hashCode();
 
           rootNode = newRootNode;
           cachedHashCode = cachedHashCode + (keyHash ^ valHashNew) - (keyHash ^ valHashOld);
@@ -1994,7 +1994,6 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
           }
           return details.getReplacedValue();
         } else {
-          final int valHashNew = val.hashCode();
           rootNode = newRootNode;
           cachedHashCode += (keyHash ^ valHashNew);
           cachedSize += 1;
