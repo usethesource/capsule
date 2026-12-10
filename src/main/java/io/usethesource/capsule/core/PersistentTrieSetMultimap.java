@@ -968,6 +968,10 @@ public class PersistentTrieSetMultimap<K, V> extends
         if (Objects.equals(currentKey, key)) {
           final V currentVal = getSingletonValue(dataIndex);
 
+          if (currentVal == value) {
+            return this;
+          }
+
           // update singleton value
           details.modified(REPLACED_PAYLOAD, MultimapResult.Modification.flag(REPLACED_VALUE),
               io.usethesource.capsule.Set.Immutable.of(currentVal));
@@ -1072,6 +1076,10 @@ public class PersistentTrieSetMultimap<K, V> extends
         if (Objects.equals(currentCollKey, key)) {
           final io.usethesource.capsule.Set.Immutable<V> currentCollVal =
               getCollectionValue(collIndex);
+
+          if (currentCollVal == values) {
+            return this;
+          }
 
           // update collection
           details.modified(REPLACED_PAYLOAD, MultimapResult.Modification.flag(REPLACED_VALUE_COLLECTION), currentCollVal);
@@ -2518,7 +2526,7 @@ public class PersistentTrieSetMultimap<K, V> extends
 
         Stream.Builder<Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>> builder =
             Stream.<Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>>builder()
-                .add(entryOf(key, io.usethesource.capsule.Set.Immutable.<V>of().__insertAll(values)));
+                .add(entryOf(key, values));
 
         collisionContent.forEach(builder::accept);
 
@@ -2539,10 +2547,14 @@ public class PersistentTrieSetMultimap<K, V> extends
           collisionContent.stream().filter(entry -> Objects.equals(key, entry.getKey())).findAny();
 
       if (optionalTuple.isPresent()) {
-        // contains key -> replace val anyways
+        // contains key
 
         io.usethesource.capsule.Set.Immutable<V> values =
             optionalTuple.get().getValue();
+
+        if (values.size() == 1 && values.findFirst().get() == value) {
+          return this;
+        }
 
         Function<Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>, Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>> substitutionMapper =
             (kImmutableSetEntry) -> {
@@ -2588,17 +2600,19 @@ public class PersistentTrieSetMultimap<K, V> extends
           collisionContent.stream().filter(entry -> Objects.equals(key, entry.getKey())).findAny();
 
       if (optionalTuple.isPresent()) {
-        // contains key -> replace val anyways
+        // contains key
 
         io.usethesource.capsule.Set.Immutable<V> currentValues =
             optionalTuple.get().getValue();
 
+        if (currentValues == values) {
+          return this;
+        }
+
         Function<Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>, Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>> substitutionMapper =
             (kImmutableSetEntry) -> {
               if (kImmutableSetEntry == optionalTuple.get()) {
-                io.usethesource.capsule.Set.Immutable<V> updatedValues =
-                    io.usethesource.capsule.Set.Immutable.<V>of().__insertAll(values);
-                return entryOf(key, updatedValues);
+                return entryOf(key, values);
               } else {
                 return kImmutableSetEntry;
               }
@@ -2619,7 +2633,7 @@ public class PersistentTrieSetMultimap<K, V> extends
 
         Stream.Builder<Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>> builder =
             Stream.<Map.Entry<K, io.usethesource.capsule.Set.Immutable<V>>>builder()
-                .add(entryOf(key, io.usethesource.capsule.Set.Immutable.<V>of().__insertAll(values)));
+                .add(entryOf(key, values));
 
         collisionContent.forEach(builder::accept);
 
