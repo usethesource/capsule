@@ -186,8 +186,11 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
   @Override
   public Set.Immutable<K> __insertAll(final java.util.Set<? extends K> set) {
     final Set.Transient<K> tmpTransient = this.asTransient();
-    tmpTransient.__insertAll(set);
-    return tmpTransient.freeze();
+    if (tmpTransient.__insertAll(set)) {
+      return tmpTransient.freeze();
+    } else {
+      return this;
+    }
   }
 
   @Override
