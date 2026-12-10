@@ -2017,11 +2017,12 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       boolean modified = false;
 
       for (Map.Entry<? extends K, ? extends V> entry : map.entrySet()) {
-        final boolean isPresent = this.containsKey(entry.getKey());
+        final int sizeBefore = cachedSize;
         final V value = entry.getValue();
         final V replaced = this.__put(entry.getKey(), value);
 
-        if (!isPresent || replaced != value) {
+        // for a new key, __put returns null, so only the size shows the change if the value is null
+        if (cachedSize != sizeBefore || replaced != value) {
           modified = true;
         }
       }
