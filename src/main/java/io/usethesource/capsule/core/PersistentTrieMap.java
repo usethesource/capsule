@@ -185,8 +185,11 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   public io.usethesource.capsule.Map.Immutable<K, V> __putAll(
       final Map<? extends K, ? extends V> map) {
     final io.usethesource.capsule.Map.Transient<K, V> tmpTransient = this.asTransient();
-    tmpTransient.__putAll(map);
-    return tmpTransient.freeze();
+    if (tmpTransient.__putAll(map)) {
+      return tmpTransient.freeze();
+    } else {
+      return this;
+    }
   }
 
   @Override
@@ -870,6 +873,10 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
         if (Objects.equals(currentKey, key)) {
           final V currentVal = getValue(dataIndex);
+
+          if (currentVal == val) {
+            return this;
+          }
 
           // update mapping
           details.updated(currentVal);
@@ -2002,7 +2009,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       if (DEBUG) {
         assert checkHashCodeAndSize(cachedHashCode, cachedSize);
       }
-      return null;
+      return val;
     }
 
     @Override
@@ -2011,9 +2018,10 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
       for (Map.Entry<? extends K, ? extends V> entry : map.entrySet()) {
         final boolean isPresent = this.containsKey(entry.getKey());
-        final V replaced = this.__put(entry.getKey(), entry.getValue());
+        final V value = entry.getValue();
+        final V replaced = this.__put(entry.getKey(), value);
 
-        if (!isPresent || replaced != null) {
+        if (!isPresent || replaced != value) {
           modified = true;
         }
       }
