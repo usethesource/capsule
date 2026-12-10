@@ -1428,10 +1428,10 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
         if (Objects.equals(keys[idx], key)) {
           final V currentVal = vals[idx];
 
-          if (Objects.equals(currentVal, val)) {
+          if (currentVal == val) {
             return this;
           } else {
-            // add new mapping
+            // update mapping
             final V[] src = this.vals;
             final V[] dst = (V[]) new Object[src.length];
 

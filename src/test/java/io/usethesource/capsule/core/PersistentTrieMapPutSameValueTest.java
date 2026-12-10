@@ -50,11 +50,41 @@ public class PersistentTrieMapPutSameValueTest {
   }
 
   private static PersistentTrieMap<CollidableInteger, Object> fixture() {
+    return mapOf(expectedEntries());
+  }
+
+  private static PersistentTrieMap<CollidableInteger, Object> mapOf(
+      final java.util.Map<CollidableInteger, Object> entries) {
     Map.Immutable<CollidableInteger, Object> map = PersistentTrieMap.of();
-    for (java.util.Map.Entry<CollidableInteger, Object> entry : expectedEntries().entrySet()) {
+    for (java.util.Map.Entry<CollidableInteger, Object> entry : entries.entrySet()) {
       map = map.__put(entry.getKey(), entry.getValue());
     }
     return (PersistentTrieMap<CollidableInteger, Object>) map;
+  }
+
+  private static final class CountingValue {
+    private final int value;
+    private int equalsCalls;
+
+    CountingValue(final int value) {
+      this.value = value;
+    }
+
+    @Override
+    public boolean equals(final Object other) {
+      equalsCalls += 1;
+      return other instanceof CountingValue && ((CountingValue) other).value == value;
+    }
+
+    @Override
+    public int hashCode() {
+      return value;
+    }
+
+    @Override
+    public String toString() {
+      return "CountingValue " + value;
+    }
   }
 
   @Test
@@ -98,16 +128,8 @@ public class PersistentTrieMapPutSameValueTest {
   }
 
   @Test
-  public void equalValueInCollisionNodeReturnsSameMap() {
-    final PersistentTrieMap<CollidableInteger, Object> map = fixture();
-    final Object oldValue = map.get(COLLISION_KEY);
-    final Object newValue = equalButDistinct(oldValue);
-
-    final Map.Immutable<CollidableInteger, Object> result = map.__put(COLLISION_KEY, newValue);
-
-    assertSame(map, result);
-    assertSame("old value", oldValue, result.get(COLLISION_KEY));
-    assertEntries("result", expectedEntries(), result);
+  public void equalValueInCollisionNodeReplacesOldValue() {
+    assertEqualValuePutReplacesOldValue(COLLISION_KEY);
   }
 
   @Test
@@ -136,16 +158,8 @@ public class PersistentTrieMapPutSameValueTest {
   }
 
   @Test
-  public void equalValueInCollisionNodeLeavesTransientUnchanged() {
-    final PersistentTrieMap<CollidableInteger, Object> map = fixture();
-    final Map.Transient<CollidableInteger, Object> transientMap = map.asTransient();
-    final Object oldValue = transientMap.get(COLLISION_KEY);
-    final Object newValue = equalButDistinct(oldValue);
-
-    assertEquals("previous value", oldValue, transientMap.__put(COLLISION_KEY, newValue));
-    assertSame("old value", oldValue, transientMap.get(COLLISION_KEY));
-    assertEntries("transient", expectedEntries(), transientMap);
-    assertFrozenRootNodeIsUnchanged(map, transientMap);
+  public void equalValueInCollisionNodeReplacesOldValueInTransient() {
+    assertEqualValuePutReplacesOldValueInTransient(COLLISION_KEY);
   }
 
   @Test
@@ -169,42 +183,72 @@ public class PersistentTrieMapPutSameValueTest {
 
   @Test
   public void putAllWithEqualValueInRootNodeReplacesOldValue() {
+    assertPutAllWithEqualValueReplacesOldValue(ROOT_KEY);
+  }
+
+  @Test
+  public void putAllWithEqualValueInCollisionNodeReplacesOldValue() {
+    assertPutAllWithEqualValueReplacesOldValue(COLLISION_KEY);
+  }
+
+  @Test
+  public void putInRootNodeCallsNoValueEquals() {
+    assertPutCallsNoValueEquals(ROOT_KEY);
+  }
+
+  @Test
+  public void putInSubNodeCallsNoValueEquals() {
+    assertPutCallsNoValueEquals(SUB_NODE_KEY);
+  }
+
+  @Test
+  public void putInCollisionNodeCallsNoValueEquals() {
+    assertPutCallsNoValueEquals(COLLISION_KEY);
+  }
+
+  private static void assertPutCallsNoValueEquals(final CollidableInteger key) {
+    final java.util.Map<CollidableInteger, Object> entries = new HashMap<>();
+    for (CollidableInteger k : KEYS) {
+      entries.put(k, new CountingValue(k.value()));
+    }
+    final PersistentTrieMap<CollidableInteger, Object> map = mapOf(entries);
+    final CountingValue oldValue = (CountingValue) map.get(key);
+    final CountingValue newValue = new CountingValue(key.value());
+
+    final Map.Immutable<CollidableInteger, Object> sameResult = map.__put(key, oldValue);
+    final Map.Immutable<CollidableInteger, Object> equalResult = map.__put(key, newValue);
+    final Map.Immutable<CollidableInteger, Object> equalPutAllResult =
+        map.__putAll(Collections.singletonMap(key, newValue));
+    final Map.Transient<CollidableInteger, Object> transientMap = map.asTransient();
+    transientMap.__put(key, oldValue);
+    transientMap.__put(key, newValue);
+
+    assertEquals("equals calls on old value", 0, oldValue.equalsCalls);
+    assertEquals("equals calls on new value", 0, newValue.equalsCalls);
+    assertSame("same value", oldValue, sameResult.get(key));
+    assertSame("equal value", newValue, equalResult.get(key));
+    assertSame("equal value in putAll", newValue, equalPutAllResult.get(key));
+    assertSame("equal value in transient", newValue, transientMap.get(key));
+  }
+
+  private static void assertPutAllWithEqualValueReplacesOldValue(final CollidableInteger key) {
     final PersistentTrieMap<CollidableInteger, Object> map = fixture();
-    final Object oldValue = map.get(ROOT_KEY);
+    final Object oldValue = map.get(key);
     final Object newValue = equalButDistinct(oldValue);
     final java.util.Map<CollidableInteger, Object> entries = currentEntries(map);
-    entries.put(ROOT_KEY, newValue);
+    entries.put(key, newValue);
 
     final Map.Immutable<CollidableInteger, Object> result = map.__putAll(entries);
     assertNotSame(map, result);
-    assertSame("new value", newValue, result.get(ROOT_KEY));
-    assertSame("old map value", oldValue, map.get(ROOT_KEY));
+    assertSame("new value", newValue, result.get(key));
+    assertSame("old map value", oldValue, map.get(key));
     assertEntries("result", expectedEntries(), result);
     assertEntries("old map", expectedEntries(), map);
 
     final Map.Transient<CollidableInteger, Object> transientMap = map.asTransient();
     assertTrue("modified", transientMap.__putAll(entries));
-    assertSame("new value in transient", newValue, transientMap.get(ROOT_KEY));
+    assertSame("new value in transient", newValue, transientMap.get(key));
     assertEntries("transient", expectedEntries(), transientMap);
-  }
-
-  @Test
-  public void putAllWithEqualValueInCollisionNodeReturnsSameMap() {
-    final PersistentTrieMap<CollidableInteger, Object> map = fixture();
-    final Object oldValue = map.get(COLLISION_KEY);
-    final java.util.Map<CollidableInteger, Object> entries = currentEntries(map);
-    entries.put(COLLISION_KEY, equalButDistinct(oldValue));
-
-    final Map.Immutable<CollidableInteger, Object> result = map.__putAll(entries);
-    assertSame(map, result);
-    assertSame("old value", oldValue, result.get(COLLISION_KEY));
-    assertEntries("result", expectedEntries(), result);
-
-    final Map.Transient<CollidableInteger, Object> transientMap = map.asTransient();
-    assertFalse("modified", transientMap.__putAll(entries));
-    assertSame("old value in transient", oldValue, transientMap.get(COLLISION_KEY));
-    assertEntries("transient", expectedEntries(), transientMap);
-    assertFrozenRootNodeIsUnchanged(map, transientMap);
   }
 
   private static void assertSameValuePutReturnsSameMap(final CollidableInteger key) {
