@@ -10,6 +10,7 @@ package io.usethesource.capsule.core.trie;
 public final class MapNodeResult<K, V> {
 
   private V replacedValue;
+  private int replacedValueHash;
   private boolean isModified;
   private boolean isReplaced;
 
@@ -19,7 +20,12 @@ public final class MapNodeResult<K, V> {
   }
 
   public void updated(V replacedValue) {
+    updated(replacedValue, replacedValue.hashCode());
+  }
+
+  public void updated(V replacedValue, int replacedValueHash) {
     this.replacedValue = replacedValue;
+    this.replacedValueHash = replacedValueHash;
     this.isModified = true;
     this.isReplaced = true;
   }
@@ -42,5 +48,9 @@ public final class MapNodeResult<K, V> {
 
   public V getReplacedValue() {
     return replacedValue;
+  }
+
+  public int getReplacedValueHash() {
+    return replacedValueHash;
   }
 }

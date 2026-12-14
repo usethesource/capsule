@@ -166,7 +166,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
     if (details.isModified()) {
       if (details.hasReplacedValue()) {
-        final int valHashOld = details.getReplacedValue().hashCode();
+        final int valHashOld = details.getReplacedValueHash();
         final int valHashNew = val.hashCode();
 
         return new PersistentTrieMap<K, V>(newRootNode,
@@ -202,7 +202,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
     if (details.isModified()) {
       assert details.hasReplacedValue();
-      final int valHash = details.getReplacedValue().hashCode();
+      final int valHash = details.getReplacedValueHash();
       return new PersistentTrieMap<K, V>(newRootNode, cachedHashCode - ((keyHash ^ valHash)),
           cachedSize - 1);
     }
@@ -878,8 +878,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
             return this;
           }
 
-          // update mapping
-          details.updated(currentVal);
+          // Hash the stored value before any node on the path changes in place, so that a
+          // throwing hashCode leaves a transient unchanged.
+          details.updated(currentVal, currentVal.hashCode());
           return copyAndSetValue(mutator, bitpos, val);
         } else {
           final V currentVal = getValue(dataIndex);
@@ -918,7 +919,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
         if (Objects.equals(getKey(dataIndex), key)) {
           final V currentVal = getValue(dataIndex);
-          details.updated(currentVal);
+          // Hash the stored value before any node on the path changes in place, so that a
+          // throwing hashCode leaves a transient unchanged.
+          details.updated(currentVal, currentVal.hashCode());
 
           if (this.payloadArity() == 2 && this.nodeArity() == 0) {
             /*
@@ -1442,7 +1445,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
             final CompactMapNode<K, V> thisNew =
                 new HashCollisionMapNode<>(this.hash, this.keys, dst);
 
-            details.updated(currentVal);
+            // Hash the stored value before any node on the path changes in place, so that a
+            // throwing hashCode leaves a transient unchanged.
+            details.updated(currentVal, currentVal.hashCode());
             return thisNew;
           }
         }
@@ -1476,7 +1481,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       for (int idx = 0; idx < keys.length; idx++) {
         if (Objects.equals(keys[idx], key)) {
           final V currentVal = vals[idx];
-          details.updated(currentVal);
+          // Hash the stored value before any node on the path changes in place, so that a
+          // throwing hashCode leaves a transient unchanged.
+          details.updated(currentVal, currentVal.hashCode());
 
           if (this.arity() == 1) {
             return nodeOf(mutator);
@@ -1982,9 +1989,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
       if (details.isModified()) {
         if (details.hasReplacedValue()) {
-          final V old = details.getReplacedValue();
-
-          final int valHashOld = old.hashCode();
+          final int valHashOld = details.getReplacedValueHash();
 
           rootNode = newRootNode;
           cachedHashCode = cachedHashCode + (keyHash ^ valHashNew) - (keyHash ^ valHashOld);
@@ -2043,7 +2048,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
       if (details.isModified()) {
         assert details.hasReplacedValue();
-        final int valHash = details.getReplacedValue().hashCode();
+        final int valHash = details.getReplacedValueHash();
 
         rootNode = newRootNode;
         cachedHashCode = cachedHashCode - (keyHash ^ valHash);

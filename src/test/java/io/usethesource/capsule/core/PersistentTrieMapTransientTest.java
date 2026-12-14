@@ -8,7 +8,6 @@
 package io.usethesource.capsule.core;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 
 import java.util.HashMap;
@@ -35,6 +34,23 @@ public class PersistentTrieMapTransientTest {
     }
   }
 
+  private static final class ValueThatStopsHashing {
+    private boolean failing;
+
+    @Override
+    public int hashCode() {
+      if (failing) {
+        throw new HashCodeFailure();
+      }
+      return 42;
+    }
+
+    @Override
+    public String toString() {
+      return "ValueThatStopsHashing";
+    }
+  }
+
   private static CollidableInteger key(int value) {
     return new CollidableInteger(value, value);
   }
@@ -46,6 +62,12 @@ public class PersistentTrieMapTransientTest {
   private static final CollidableInteger[] NODE_KEYS = {key(1), key(2), key(33)};
 
   private static final CollidableInteger[] COLLISION_KEYS = {collidingKey(11), collidingKey(12)};
+
+  private static final CollidableInteger[] SUBNODE_KEYS =
+      {key(1), key(33), key(65), key(97), key(2), key(3)};
+
+  private static final CollidableInteger[] THREE_COLLISION_KEYS =
+      {collidingKey(11), collidingKey(12), collidingKey(13)};
 
   @Test
   public void nullValueForExistingKeyLeavesTransientUnchanged() {
@@ -93,6 +115,56 @@ public class PersistentTrieMapTransientTest {
         new UnhashableValue(), HashCodeFailure.class);
   }
 
+  @Test
+  public void failingStoredValueHashCodeOnReplaceLeavesTransientUnchanged() {
+    assertFailedEditLeavesTransientUnchanged(NODE_KEYS, key(2), true);
+  }
+
+  @Test
+  public void failingStoredValueHashCodeOnReplaceInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedEditLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11), true);
+  }
+
+  @Test
+  public void failingStoredValueHashCodeOnRemoveLeavesTransientUnchanged() {
+    assertFailedEditLeavesTransientUnchanged(SUBNODE_KEYS, key(65), false);
+  }
+
+  @Test
+  public void failingStoredValueHashCodeOnRemoveInCollisionNodeLeavesTransientUnchanged() {
+    assertFailedEditLeavesTransientUnchanged(THREE_COLLISION_KEYS, collidingKey(11), false);
+  }
+
+  private static void assertFailedEditLeavesTransientUnchanged(final CollidableInteger[] keys,
+      final CollidableInteger key, final boolean replace) {
+    final java.util.Map<CollidableInteger, Object> expected = new HashMap<>();
+    final Map.Transient<CollidableInteger, Object> map = PersistentTrieMap.transientOf();
+    Map.Immutable<CollidableInteger, Object> reference = PersistentTrieMap.of();
+    final ValueThatStopsHashing stored = new ValueThatStopsHashing();
+
+    for (CollidableInteger k : keys) {
+      final Object v = k.equals(key) ? stored : "value " + k.value();
+      expected.put(k, v);
+      map.__put(k, v);
+      reference = reference.__put(k, v);
+    }
+
+    stored.failing = true;
+    if (replace) {
+      assertThrows(HashCodeFailure.class, () -> map.__put(key, "new value"));
+    } else {
+      assertThrows(HashCodeFailure.class, () -> map.__remove(key));
+    }
+    stored.failing = false;
+
+    final Object probe = replace ? "new value" : stored;
+    assertSameEntries("transient", expected, key, probe, map);
+
+    final Map.Immutable<CollidableInteger, Object> frozen = map.freeze();
+    assertSameEntries("frozen map", expected, key, probe, frozen);
+    assertEquals("frozen map", reference, frozen);
+  }
+
   private static void assertFailedPutLeavesTransientUnchanged(final CollidableInteger[] keys,
       final CollidableInteger key, final Object value,
       final Class<? extends RuntimeException> failure) {
@@ -133,7 +205,8 @@ public class PersistentTrieMapTransientTest {
 
     assertEquals(label + " get", expected.get(key), actual.get(key));
     assertEquals(label + " containsKey", expected.containsKey(key), actual.containsKey(key));
-    assertFalse(label + " containsValue", actual.containsValue(value));
+    assertEquals(label + " containsValue", expected.containsValue(value),
+        actual.containsValue(value));
     assertEquals(label + " hashCode", expected.hashCode(), actual.hashCode());
   }
 }
