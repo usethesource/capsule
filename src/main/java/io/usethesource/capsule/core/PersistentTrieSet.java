@@ -59,8 +59,10 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
   }
 
   public static final <K> Set.Immutable<K> of(K key0) {
-    final int keyHash0 = key0.hashCode();
+    return singleton(key0, key0.hashCode());
+  }
 
+  private static <K> Set.Immutable<K> singleton(final K key0, final int keyHash0) {
     final int dataMap = CompactSetNode.bitpos(CompactSetNode.mask(keyHash0, 0));
 
     final CompactSetNode<K> newRootNode = CompactSetNode.nodeOf(null, dataMap, key0, keyHash0);
@@ -69,10 +71,15 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
   }
 
   public static final <K> Set.Immutable<K> of(K key0, K key1) {
-    assert !Objects.equals(key0, key1);
-
     final int keyHash0 = key0.hashCode();
+    if (key0 == key1) {
+      return singleton(key0, keyHash0);
+    }
+
     final int keyHash1 = key1.hashCode();
+    if (keyHash0 == keyHash1 && key0.equals(key1)) {
+      return singleton(key0, keyHash0);
+    }
 
     CompactSetNode<K> newRootNode =
         CompactSetNode.mergeTwoKeyValPairs(key0, keyHash0, key1, keyHash1, 0);
