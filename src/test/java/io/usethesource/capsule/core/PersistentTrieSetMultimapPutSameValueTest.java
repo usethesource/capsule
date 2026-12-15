@@ -394,7 +394,9 @@ public class PersistentTrieSetMultimapPutSameValueTest {
       final CollidableInteger key) {
     final PersistentTrieSetMultimap<CollidableInteger, String> multimap = fixture();
     final Set.Immutable<String> oldValues = multimap.get(key);
-    final Set.Immutable<String> newValues = Set.Immutable.<String>of().__insertAll(oldValues);
+    // Built from the members alone, since Set.Immutable.of().__insertAll(oldValues) can return
+    // oldValues itself.
+    final Set.Immutable<String> newValues = PersistentTrieSet.of(oldValues.toArray(new String[0]));
     assertEquals("equal collection", oldValues, newValues);
     assertNotSame("distinct collection", oldValues, newValues);
 
