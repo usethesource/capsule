@@ -370,7 +370,7 @@ public class JmhSetBenchmarks {
 
   @Benchmark
   public void timeUnionRealDuplicate(Blackhole bh) {
-    bh.consume(testSet.union(testSetDeltaDuplicate));
+    bh.consume(testSet.union(testSetRealDuplicate));
   }
 
   @Benchmark
@@ -385,7 +385,7 @@ public class JmhSetBenchmarks {
 
   @Benchmark
   public void timeSubtractRealDuplicate(Blackhole bh) {
-    bh.consume(testSet.subtract(testSetDeltaDuplicate));
+    bh.consume(testSet.subtract(testSetRealDuplicate));
   }
 
   @Benchmark
@@ -400,7 +400,7 @@ public class JmhSetBenchmarks {
 
   @Benchmark
   public void timeIntersectRealDuplicate(Blackhole bh) {
-    bh.consume(testSet.intersect(testSetDeltaDuplicate));
+    bh.consume(testSet.intersect(testSetRealDuplicate));
   }
 
   @Benchmark
