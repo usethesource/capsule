@@ -51,20 +51,61 @@ public interface Set<K> extends java.util.Set<K> {
 
     Set.Immutable<K> __remove(final K key);
 
+    /**
+     * Returns the union of this set and {@code set}. For equal elements, the result keeps the
+     * member of this set. Returns this set if no member is added.
+     *
+     * @param set the elements to add
+     * @return the union of this set and {@code set}
+     */
     Set.Immutable<K> __insertAll(final java.util.Set<? extends K> set);
 
+    /**
+     * Returns this set without the members that equal an element of {@code set}. Returns this
+     * set itself if no member is removed.
+     *
+     * @param set the elements to remove
+     * @return the difference of this set and {@code set}
+     */
     Set.Immutable<K> __removeAll(final java.util.Set<? extends K> set);
 
+    /**
+     * Returns the members of this set for which {@code set.contains} returns {@code true}.
+     * Returns this set if {@code set} contains every member of this set.
+     *
+     * @param set the elements to keep
+     * @return the members of this set that {@code set} contains
+     */
     Set.Immutable<K> __retainAll(final java.util.Set<? extends K> set);
 
+    /**
+     * Returns the union of this set and {@code other}. For equal members, the result keeps the
+     * member of the larger set, or of {@code other} if the sets have the same size.
+     *
+     * @param other the set to combine with this set
+     * @return the union of this set and {@code other}
+     */
     default Set.Immutable<K> union(Set.Immutable<K> other) {
       return union(this, other);
     }
 
+    /**
+     * Returns the members of this set that have no equal in {@code other}.
+     *
+     * @param other the set whose members to remove
+     * @return the difference of this set and {@code other}
+     */
     default Set.Immutable<K> subtract(Set.Immutable<K> other) {
       return subtract(this, other);
     }
 
+    /**
+     * Returns the intersection of this set and {@code other}. The result keeps the members of
+     * the smaller set, or of this set if the sets have the same size.
+     *
+     * @param other the set to intersect with this set
+     * @return the intersection of this set and {@code other}
+     */
     default Set.Immutable<K> intersect(Set.Immutable<K> other) {
       return intersect(this, other);
     }
