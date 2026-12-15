@@ -197,6 +197,41 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     }
   }
 
+  @Override
+  public io.usethesource.capsule.Map.Immutable<K, V> __mergeAll(
+      final Map<? extends K, ? extends V> incoming,
+      final BiFunction<? super V, ? super V, ? extends V> resolver) {
+    Objects.requireNonNull(incoming, "incoming");
+    Objects.requireNonNull(resolver, "resolver");
+    if (getClass() != PersistentTrieMap.class) {
+      return io.usethesource.capsule.Map.Immutable.super.__mergeAll(incoming, resolver);
+    }
+
+    PersistentTrieMap<K, V> trie = trieOperand(incoming);
+    if (trie == null) {
+      if (incoming.isEmpty()) {
+        return this;
+      }
+      trie = copyOfDistinctEntries(incoming);
+    }
+    return TrieMapOverlay.mergeAll(this, trie, resolver);
+  }
+
+  // A map with equal keys, such as an IdentityHashMap, has no unambiguous merge. The copy rejects
+  // it before the resolver runs.
+  private static <K, V> PersistentTrieMap<K, V> copyOfDistinctEntries(
+      final Map<? extends K, ? extends V> map) {
+    final io.usethesource.capsule.Map.Transient<K, V> entries = transientOf();
+    map.forEach((key, value) -> {
+      final int sizeBefore = entries.size();
+      entries.__put(Objects.requireNonNull(key, "key"), Objects.requireNonNull(value, "value"));
+      if (entries.size() == sizeBefore) {
+        throw new IllegalArgumentException("incoming keys must be distinct under equals");
+      }
+    });
+    return (PersistentTrieMap<K, V>) entries.freeze();
+  }
+
   // Only exact tries take the structural path: a subclass could redefine its mappings.
   @SuppressWarnings("unchecked")
   private PersistentTrieMap<K, V> trieOperand(final Map<? extends K, ? extends V> map) {

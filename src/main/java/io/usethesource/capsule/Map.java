@@ -8,6 +8,8 @@
 package io.usethesource.capsule;
 
 import java.util.Iterator;
+import java.util.Objects;
+import java.util.function.BiFunction;
 
 import io.usethesource.capsule.core.PersistentTrieMap;
 
@@ -58,6 +60,45 @@ public interface Map<K, V> extends java.util.Map<K, V> {
      * @return a map with the mappings of this map and of {@code map}
      */
     Map.Immutable<K, V> __putAll(final java.util.Map<? extends K, ? extends V> map);
+
+    /**
+     * Returns a map with the mappings of this map and of {@code incoming}, where {@code resolver}
+     * determines the value of each key that both contain. The resolver receives the value of this
+     * map and the value of {@code incoming}, in this order, once for each such key. The result
+     * maps the key object of this map to the value object that the resolver returns. A key that
+     * only one of the maps contains keeps its mapping. The order of the resolver calls is
+     * unspecified. Returns this map if every key of {@code incoming} is already a key of this map
+     * and the resolver returns the value object of this map for each of them.
+     *
+     * <p>The keys of {@code incoming} must be distinct under {@link Object#equals(Object)}, which,
+     * for example, an {@link java.util.IdentityHashMap} does not ensure. The method rejects such
+     * input before the first resolver call. An exception that the resolver throws propagates to
+     * the caller.
+     *
+     * @param incoming the mappings to combine with this map
+     * @param resolver computes the value for a key that both maps contain, and must not return
+     *     {@code null}
+     * @return the union of the mappings, with resolved values for common keys
+     * @throws IllegalArgumentException if two keys of {@code incoming} are equal
+     * @throws NullPointerException if {@code incoming} or {@code resolver} is {@code null}, if
+     *     {@code incoming} contains a {@code null} key or value, or if the resolver returns
+     *     {@code null}
+     */
+    default Map.Immutable<K, V> __mergeAll(
+        final java.util.Map<? extends K, ? extends V> incoming,
+        final BiFunction<? super V, ? super V, ? extends V> resolver) {
+      Objects.requireNonNull(incoming, "incoming");
+      Objects.requireNonNull(resolver, "resolver");
+      if (incoming.isEmpty()) {
+        return this;
+      }
+
+      // A put into a trie keeps the stored key object. A put into another implementation can
+      // replace it.
+      final Map.Immutable<K, V> copy = PersistentTrieMap.<K, V>of().__putAll(this);
+      final Map.Immutable<K, V> result = copy.__mergeAll(incoming, resolver);
+      return result == copy ? this : result;
+    }
 
     boolean isTransientSupported();
 

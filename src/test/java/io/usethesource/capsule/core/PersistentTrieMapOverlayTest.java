@@ -173,6 +173,7 @@ public class PersistentTrieMapOverlayTest {
           PersistentTrieMap.of(0, value, 1, receiver.get(1), 2, receiver.get(2));
 
       assertSame(value, receiver.__putAll(incoming).get(0));
+      assertSame(value, receiver.__mergeAll(incoming, (existing, next) -> next).get(0));
       assertSame("a", receiver.get(0));
     }
   }
