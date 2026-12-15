@@ -16,6 +16,7 @@ import java.io.Serializable;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 import com.pholser.junit.quickcheck.Property;
 import com.pholser.junit.quickcheck.generator.Size;
@@ -155,6 +156,26 @@ public abstract class AbstractMapProperties<T, CT extends Map.Immutable<T, T>> {
     expected.putAll(twoWithShared);
 
     assertEqualToReference(emptyMap, expected, oneWithShared.__putAll(twoWithShared));
+  }
+
+  @Property(trials = DEFAULT_TRIALS)
+  public void mergeAllEqualToElementwiseReference(
+      @Size(max = 0) final CT emptyMap,
+      @Size(max = MAX_SIZE) final CT inputOne,
+      @Size(max = MAX_SIZE) final CT inputTwo,
+      @Size(max = MAX_SIZE) final CT inputShared) {
+
+    final Map.Immutable<T, T> oneWithShared = checkedPutAll(emptyMap, inputOne, inputShared);
+    final Map.Immutable<T, T> twoWithShared = checkedPutAll(emptyMap, inputTwo, inputShared);
+    // Keeps one of the two values depending on their hash codes, so that the trials cover kept
+    // and replaced values.
+    final BiFunction<T, T, T> resolver =
+        (existing, incoming) -> incoming.hashCode() < existing.hashCode() ? incoming : existing;
+
+    final java.util.Map<T, T> expected = new HashMap<>(oneWithShared);
+    twoWithShared.forEach((key, value) -> expected.merge(key, value, resolver));
+
+    assertEqualToReference(emptyMap, expected, oneWithShared.__mergeAll(twoWithShared, resolver));
   }
 
   private Map.Immutable<T, T> checkedPutAll(final CT emptyMap, final CT left, final CT right) {

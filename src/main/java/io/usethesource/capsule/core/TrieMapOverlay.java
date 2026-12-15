@@ -19,13 +19,17 @@ import io.usethesource.capsule.core.PersistentTrieMap.CompactMapNode;
 import io.usethesource.capsule.core.PersistentTrieMap.HashCollisionMapNode;
 import io.usethesource.capsule.core.trie.MapNodeResult;
 import java.util.Arrays;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 /**
  * Computes the union of the mappings of two {@link PersistentTrieMap}s by a lockstep traversal of
  * their bitmaps. For a key that both maps contain, the result keeps the key object of the receiver
- * and takes the incoming value. The traversal keeps a subtree that only one map holds, or that
- * both maps share, as a whole.
+ * and takes the incoming value, or the value that a resolver returns. The traversal keeps a
+ * subtree that only one map holds as a whole. Without a resolver, it also keeps a subtree that
+ * both maps share as a whole. A resolver sees every common key, also in shared subtrees.
  *
  * <p>The traversal computes the size and hash code of the result from those of the receiver and
  * the mappings that it adds and replaces.
@@ -35,10 +39,16 @@ import java.util.Objects;
  */
 final class TrieMapOverlay<K, V> {
 
+  // Without a resolver, the incoming value replaces the value of the receiver.
+  private final BiFunction<? super V, ? super V, ? extends V> resolver;
   private int sizeDelta;
   private int hashDelta;
   // A replacement by a value with the same hash code leaves sizeDelta and hashDelta at zero.
   private boolean replaced;
+
+  private TrieMapOverlay(final BiFunction<? super V, ? super V, ? extends V> resolver) {
+    this.resolver = resolver;
+  }
 
   /**
    * Returns a trie with the mappings of both maps, with the incoming value object for each common
@@ -50,11 +60,24 @@ final class TrieMapOverlay<K, V> {
     if (receiver == incoming) {
       return receiver;
     }
-    return combine(receiver, incoming);
+    return combine(receiver, incoming, null);
+  }
+
+  /**
+   * Returns the union of the mappings, with the value of a common key that {@code resolver}
+   * computes from the value of the receiver and the incoming value.
+   */
+  static <K, V> PersistentTrieMap<K, V> mergeAll(
+      final PersistentTrieMap<K, V> receiver,
+      final PersistentTrieMap<K, V> incoming,
+      final BiFunction<? super V, ? super V, ? extends V> resolver) {
+    return combine(receiver, incoming, Objects.requireNonNull(resolver, "resolver"));
   }
 
   private static <K, V> PersistentTrieMap<K, V> combine(
-      final PersistentTrieMap<K, V> receiver, final PersistentTrieMap<K, V> incoming) {
+      final PersistentTrieMap<K, V> receiver,
+      final PersistentTrieMap<K, V> incoming,
+      final BiFunction<? super V, ? super V, ? extends V> resolver) {
     if (incoming.isEmpty()) {
       return receiver;
     }
@@ -76,10 +99,10 @@ final class TrieMapOverlay<K, V> {
     // A put touches one slot per level, while the traversal visits every slot of the nodes that it
     // enters. Puts entry by entry cost less for an incoming map below 1/32 of the receiver's size.
     if (incoming.size() < receiver.size() / 32) {
-      return combineEntryByEntry(receiver, incoming);
+      return combineEntryByEntry(receiver, incoming, resolver);
     }
 
-    final TrieMapOverlay<K, V> overlay = new TrieMapOverlay<>();
+    final TrieMapOverlay<K, V> overlay = new TrieMapOverlay<>(resolver);
     final CompactMapNode<K, V> root = overlay.merge(left, right, 0);
 
     if (overlay.sizeDelta == 0 && !overlay.replaced) {
@@ -93,9 +116,26 @@ final class TrieMapOverlay<K, V> {
   }
 
   private static <K, V> PersistentTrieMap<K, V> combineEntryByEntry(
-      final PersistentTrieMap<K, V> receiver, final PersistentTrieMap<K, V> incoming) {
+      final PersistentTrieMap<K, V> receiver,
+      final PersistentTrieMap<K, V> incoming,
+      final BiFunction<? super V, ? super V, ? extends V> resolver) {
     final io.usethesource.capsule.Map.Transient<K, V> editor = receiver.asTransient();
-    return editor.__putAll(incoming) ? (PersistentTrieMap<K, V>) editor.freeze() : receiver;
+    if (resolver == null) {
+      return editor.__putAll(incoming) ? (PersistentTrieMap<K, V>) editor.freeze() : receiver;
+    }
+
+    boolean modified = false;
+    for (Iterator<Map.Entry<K, V>> it = incoming.entryIterator(); it.hasNext(); ) {
+      final Map.Entry<K, V> entry = it.next();
+      final V existing = editor.get(entry.getKey());
+      final V value =
+          existing == null
+              ? entry.getValue()
+              : Objects.requireNonNull(
+                  resolver.apply(existing, entry.getValue()), "resolver result");
+      modified |= editor.__put(entry.getKey(), value) != value;
+    }
+    return modified ? (PersistentTrieMap<K, V>) editor.freeze() : receiver;
   }
 
   private static <K, V> CompactMapNode<K, V> joinDisjointRoots(
@@ -145,20 +185,26 @@ final class TrieMapOverlay<K, V> {
   }
 
   private V resolve(final K key, final V existing, final V incoming) {
-    replace(key, existing, incoming);
-    return incoming;
+    final V value =
+        resolver == null
+            ? incoming
+            : Objects.requireNonNull(resolver.apply(existing, incoming), "resolver result");
+    replace(key, existing, value);
+    return value;
   }
 
   private CompactMapNode<K, V> merge(
       final CompactMapNode<K, V> left, final CompactMapNode<K, V> right, final int shift) {
-    if (left == right) {
+    if (left == right && resolver == null) {
       return left;
     }
     if (shift >= HASH_CODE_LENGTH) {
       return mergeCollisions(left, right);
     }
-    if (haveSameBitmapsAndInlineKeys(left, right)) {
-      return overlayAligned(left, right, shift);
+    if (left == right || haveSameBitmapsAndInlineKeys(left, right)) {
+      return resolver == null
+          ? overlayAligned(left, right, shift)
+          : resolveAligned(left, right, shift);
     }
     return mergeSlots(left, right, shift);
   }
@@ -204,6 +250,53 @@ final class TrieMapOverlay<K, V> {
       return left;
     }
     return result == null ? right : nodeOf(null, right.nodeMap(), right.dataMap(), result);
+  }
+
+  // Both nodes have the same bitmaps and inline key objects, and the resolver sees every common
+  // key. The result stays the slot array of an operand while that array holds every slot so far,
+  // and becomes a copy once neither does.
+  private CompactMapNode<K, V> resolveAligned(
+      final CompactMapNode<K, V> left, final CompactMapNode<K, V> right, final int shift) {
+    final Object[] original = ((BitmapIndexedMapNode<K, V>) left).nodes;
+    final Object[] incoming = ((BitmapIndexedMapNode<K, V>) right).nodes;
+    final int dataEnd = 2 * left.payloadArity();
+
+    Object[] result = original;
+    boolean matchesIncoming = true;
+
+    for (int slot = 0; slot < original.length; slot++) {
+      final Object value;
+      if (slot >= dataEnd) {
+        final int index = original.length - 1 - slot;
+        value = merge(left.getNode(index), right.getNode(index), shift + BIT_PARTITION_SIZE);
+      } else if (slot % 2 == 1) {
+        final int index = slot / 2;
+        value = resolve(left.getKey(index), left.getValue(index), right.getValue(index));
+      } else {
+        // Both arrays hold the same key object in this slot.
+        value = original[slot];
+      }
+
+      matchesIncoming &= value == incoming[slot];
+      if (result[slot] != value) {
+        if (matchesIncoming) {
+          result = incoming;
+        } else {
+          if (result == original || result == incoming) {
+            result = result.clone();
+          }
+          result[slot] = value;
+        }
+      }
+    }
+
+    if (result == original) {
+      return left;
+    }
+    if (result == incoming) {
+      return right;
+    }
+    return nodeOf(null, left.nodeMap(), left.dataMap(), result);
   }
 
   private CompactMapNode<K, V> mergeSlots(
@@ -295,7 +388,7 @@ final class TrieMapOverlay<K, V> {
         return child;
       }
       final int index = right.dataIndex(bit);
-      return put(child, right.getKey(index), right.getValue(index), next);
+      return mergeEntry(child, right.getKey(index), right.getValue(index), next);
     }
 
     if ((left.dataMap() & bit) == 0) {
@@ -319,6 +412,15 @@ final class TrieMapOverlay<K, V> {
         key, value, hashOf(key), incomingKey, incomingValue, hashOf(incomingKey), next);
   }
 
+  // A single incoming entry follows one path through the receiver instead of a lockstep merge.
+  private CompactMapNode<K, V> mergeEntry(
+      final CompactMapNode<K, V> left, final K key, final V incoming, final int shift) {
+    if (resolver == null) {
+      return put(left, key, incoming, shift);
+    }
+    return resolveEntry(left, key, incoming, hashOf(key), shift);
+  }
+
   // A common key keeps the stored key object and takes the incoming value object, even an equal
   // one.
   private CompactMapNode<K, V> put(
@@ -340,6 +442,35 @@ final class TrieMapOverlay<K, V> {
     return result;
   }
 
+  private CompactMapNode<K, V> resolveEntry(
+      final CompactMapNode<K, V> left,
+      final K key,
+      final V incoming,
+      final int keyHash,
+      final int shift) {
+    if (shift >= HASH_CODE_LENGTH) {
+      return mergeCollisions(left, singleton(key, incoming, shift));
+    }
+
+    final int bit = bitpos(mask(keyHash, shift));
+    if ((left.nodeMap() & bit) != 0) {
+      final CompactMapNode<K, V> child = left.nodeAt(bit);
+      final CompactMapNode<K, V> merged =
+          resolveEntry(child, key, incoming, keyHash, shift + BIT_PARTITION_SIZE);
+      return merged == child ? left : left.copyAndSetNode(null, bit, merged);
+    }
+    if ((left.dataMap() & bit) != 0) {
+      final int index = left.dataIndex(bit);
+      final K storedKey = left.getKey(index);
+      if (Objects.equals(storedKey, key)) {
+        final V existing = left.getValue(index);
+        final V value = resolve(storedKey, existing, incoming);
+        return value == existing ? left : left.copyAndSetValue(null, bit, value);
+      }
+    }
+    return put(left, key, incoming, shift);
+  }
+
   private static <K> int hashOf(final K key) {
     return PersistentTrieMap.transformHashCode(key.hashCode());
   }
@@ -352,8 +483,8 @@ final class TrieMapOverlay<K, V> {
   }
 
   /*
-   * Combines two nodes whose keys all have the same hash code. The receiver node can be a
-   * singleton that stands in for an inline entry of the parent.
+   * Combines two nodes whose keys all have the same hash code. Either node can be a singleton that
+   * stands in for an inline entry of the parent.
    */
   @SuppressWarnings("unchecked")
   private CompactMapNode<K, V> mergeCollisions(
@@ -367,7 +498,7 @@ final class TrieMapOverlay<K, V> {
     for (int i = 0; i < rightSize; i++) {
       final K key = right.getKey(i);
       final V incoming = right.getValue(i);
-      // A node rebuilt in the same order holds each key in the same position.
+      // A shared node, or one rebuilt in the same order, holds each key in the same position.
       int index = i < leftSize && Objects.equals(left.getKey(i), key) ? i : indexOf(left, key);
 
       final V value;
