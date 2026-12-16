@@ -267,10 +267,12 @@ public abstract class AbstractSetProperties<T, CT extends Set.Immutable<T>> {
       @Size(max = MAX_SIZE) final CT inputOne,
       @Size(max = MAX_SIZE) final CT inputTwo) {
 
-    CT unioned = (CT) inputOne.intersect(inputTwo);
+    CT unioned = (CT) inputOne.union(inputTwo);
 
-    assertTrue(unioned.stream().allMatch(inputOne::contains));
-    assertTrue(unioned.stream().allMatch(inputTwo::contains));
+    assertTrue(
+        unioned.stream().allMatch(item -> inputOne.contains(item) || inputTwo.contains(item)));
+    assertTrue(inputOne.stream().allMatch(unioned::contains));
+    assertTrue(inputTwo.stream().allMatch(unioned::contains));
   }
 
   @Property(trials = DEFAULT_TRIALS)
