@@ -61,7 +61,7 @@ public abstract class AbstractMapProperties<T, CT extends Map.Immutable<T, T>> {
    * values and checks after each insertion if all inserted elements are contained (quadratic
    * operation).
    */
-  @Property(trials = SQRT_TRIALS)
+  @Property(trials = STEPWISE_TRIALS)
   public void stepwiseContainsKeyAfterInsert(@Size(max = 0) final CT emptyMap,
                                      @Size(min = 1, max = MAX_SIZE) final java.util.HashSet<T> inputValues) {
 
@@ -103,7 +103,7 @@ public abstract class AbstractMapProperties<T, CT extends Map.Immutable<T, T>> {
    * values and checks after each insertion if all inserted elements are contained (quadratic
    * operation).
    */
-  @Property(trials = SQRT_TRIALS)
+  @Property(trials = STEPWISE_TRIALS)
   public void stepwiseGetAfterInsert(@Size(max = 0) final CT emptyMap,
                                           @Size(min = 1, max = MAX_SIZE) final java.util.HashSet<T> inputValues) {
 

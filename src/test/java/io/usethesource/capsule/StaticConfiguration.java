@@ -8,9 +8,11 @@
 package io.usethesource.capsule;
 
 class StaticConfiguration {
-  static final int SQRT_TRIALS = 100;
+  static final int DEFAULT_TRIALS = 100;
 
-  static final int DEFAULT_TRIALS = SQRT_TRIALS ^ 2;
+  // After each insertion, most stepwise properties check every element inserted so far. A trial
+  // can thus take time quadratic in its input size.
+  static final int STEPWISE_TRIALS = 100;
 
   static final int MAX_SIZE = 5_000;
 }
