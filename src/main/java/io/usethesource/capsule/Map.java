@@ -46,6 +46,17 @@ public interface Map<K, V> extends java.util.Map<K, V> {
 
     Map.Immutable<K, V> __remove(final K key);
 
+    /**
+     * Returns a map with the mappings of this map and of {@code map}. For a key that both contain,
+     * the result keeps the key object of this map and the value object of {@code map}, even if
+     * it equals the value of this map. If two keys of {@code map} are equal under
+     * {@link Object#equals(Object)}, the result holds the value of one of them. Returns this map if
+     * every key of {@code map} is already a key of this map and maps to the value object that this
+     * map holds.
+     *
+     * @param map the mappings to add
+     * @return a map with the mappings of this map and of {@code map}
+     */
     Map.Immutable<K, V> __putAll(final java.util.Map<? extends K, ? extends V> map);
 
     boolean isTransientSupported();

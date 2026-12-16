@@ -141,6 +141,47 @@ public abstract class AbstractMapProperties<T, CT extends Map.Immutable<T, T>> {
     assertTrue("Must contain all inserted values.", containsInsertedValues);
   }
 
+  @Property(trials = DEFAULT_TRIALS)
+  public void putAllEqualToElementwiseReference(
+      @Size(max = 0) final CT emptyMap,
+      @Size(max = MAX_SIZE) final CT inputOne,
+      @Size(max = MAX_SIZE) final CT inputTwo,
+      @Size(max = MAX_SIZE) final CT inputShared) {
+
+    final Map.Immutable<T, T> oneWithShared = checkedPutAll(emptyMap, inputOne, inputShared);
+    final Map.Immutable<T, T> twoWithShared = checkedPutAll(emptyMap, inputTwo, inputShared);
+
+    final java.util.Map<T, T> expected = new HashMap<>(oneWithShared);
+    expected.putAll(twoWithShared);
+
+    assertEqualToReference(emptyMap, expected, oneWithShared.__putAll(twoWithShared));
+  }
+
+  private Map.Immutable<T, T> checkedPutAll(final CT emptyMap, final CT left, final CT right) {
+    final java.util.Map<T, T> expected = new HashMap<>(left);
+    expected.putAll(right);
+
+    final Map.Immutable<T, T> result = left.__putAll(right);
+    assertEqualToReference(emptyMap, expected, result);
+    return result;
+  }
+
+  /*
+   * Compares with a map built entry by entry, which for tries also checks the shape of the
+   * result, since trie equality compares nodes.
+   */
+  private void assertEqualToReference(
+      final CT emptyMap, final java.util.Map<T, T> expected, final Map.Immutable<T, T> actual) {
+    final Map.Transient<T, T> builder = emptyMap.asTransient();
+    expected.forEach(builder::__put);
+    final Map.Immutable<T, T> reference = builder.freeze();
+
+    assertEquals(expected, actual);
+    assertEquals(expected.hashCode(), actual.hashCode());
+    assertEquals(reference, actual);
+    assertEquals(actual, reference);
+  }
+
   private static <T extends Serializable> byte[] serialize(T item) throws IOException {
     try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
         ObjectOutputStream oos = new ObjectOutputStream(baos)) {

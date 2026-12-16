@@ -184,12 +184,26 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __putAll(
       final Map<? extends K, ? extends V> map) {
+    final PersistentTrieMap<K, V> trie = trieOperand(map);
+    if (trie != null) {
+      return TrieMapOverlay.putAll(this, trie);
+    }
+
     final io.usethesource.capsule.Map.Transient<K, V> tmpTransient = this.asTransient();
     if (tmpTransient.__putAll(map)) {
       return tmpTransient.freeze();
     } else {
       return this;
     }
+  }
+
+  // Only exact tries take the structural path: a subclass could redefine its mappings.
+  @SuppressWarnings("unchecked")
+  private PersistentTrieMap<K, V> trieOperand(final Map<? extends K, ? extends V> map) {
+    if (getClass() != PersistentTrieMap.class || map.getClass() != PersistentTrieMap.class) {
+      return null;
+    }
+    return (PersistentTrieMap<K, V>) map;
   }
 
   @Override
@@ -461,11 +475,17 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     return new TransientTrieMap<K, V>(this);
   }
 
-  /*
-   * For analysis purposes only.
-   */
   protected AbstractMapNode<K, V> getRootNode() {
     return rootNode;
+  }
+
+  // Shares the key array of a collision node for TrieMapOverlay. A static method of this class,
+  // unlike a non-private method of HashCollisionMapNode, keeps the default serialVersionUID of
+  // that class, so that streams of earlier releases still deserialize.
+  static <K, V> CompactMapNode<K, V> collisionNodeWithValues(
+      final CompactMapNode<K, V> node, final V[] vals) {
+    final HashCollisionMapNode<K, V> collisions = (HashCollisionMapNode<K, V>) node;
+    return new HashCollisionMapNode<>(collisions.hash, collisions.keys, vals);
   }
 
   /*
@@ -1057,7 +1077,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
   }
 
-  private static final class BitmapIndexedMapNode<K, V> extends CompactMixedMapNode<K, V> {
+  static final class BitmapIndexedMapNode<K, V> extends CompactMixedMapNode<K, V> {
 
     transient final AtomicReference<Thread> mutator;
     final Object[] nodes;
@@ -1379,7 +1399,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
   }
 
-  private static final class HashCollisionMapNode<K, V> extends CompactMapNode<K, V> {
+  static final class HashCollisionMapNode<K, V> extends CompactMapNode<K, V> {
 
     private final K[] keys;
     private final V[] vals;
