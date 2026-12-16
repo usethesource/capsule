@@ -20,6 +20,7 @@ import java.util.Iterator;
 import io.usethesource.capsule.Map;
 import io.usethesource.capsule.core.PersistentTrieMap.AbstractMapNode;
 import io.usethesource.capsule.generators.CollidableInteger;
+import io.usethesource.capsule.generators.InstrumentedInteger;
 import org.junit.Test;
 
 public class PersistentTrieMapPutSameValueTest {
@@ -60,31 +61,6 @@ public class PersistentTrieMapPutSameValueTest {
       map = map.__put(entry.getKey(), entry.getValue());
     }
     return (PersistentTrieMap<CollidableInteger, Object>) map;
-  }
-
-  private static final class CountingValue {
-    private final int value;
-    private int equalsCalls;
-
-    CountingValue(final int value) {
-      this.value = value;
-    }
-
-    @Override
-    public boolean equals(final Object other) {
-      equalsCalls += 1;
-      return other instanceof CountingValue && ((CountingValue) other).value == value;
-    }
-
-    @Override
-    public int hashCode() {
-      return value;
-    }
-
-    @Override
-    public String toString() {
-      return "CountingValue " + value;
-    }
   }
 
   @Test
@@ -209,11 +185,11 @@ public class PersistentTrieMapPutSameValueTest {
   private static void assertPutCallsNoValueEquals(final CollidableInteger key) {
     final java.util.Map<CollidableInteger, Object> entries = new HashMap<>();
     for (CollidableInteger k : KEYS) {
-      entries.put(k, new CountingValue(k.value()));
+      entries.put(k, new InstrumentedInteger(k.value(), k.value()));
     }
     final PersistentTrieMap<CollidableInteger, Object> map = mapOf(entries);
-    final CountingValue oldValue = (CountingValue) map.get(key);
-    final CountingValue newValue = new CountingValue(key.value());
+    final InstrumentedInteger oldValue = (InstrumentedInteger) map.get(key);
+    final InstrumentedInteger newValue = new InstrumentedInteger(key.value(), key.value());
 
     final Map.Immutable<CollidableInteger, Object> sameResult = map.__put(key, oldValue);
     final Map.Immutable<CollidableInteger, Object> equalResult = map.__put(key, newValue);
@@ -223,8 +199,8 @@ public class PersistentTrieMapPutSameValueTest {
     transientMap.__put(key, oldValue);
     transientMap.__put(key, newValue);
 
-    assertEquals("equals calls on old value", 0, oldValue.equalsCalls);
-    assertEquals("equals calls on new value", 0, newValue.equalsCalls);
+    assertEquals("equals calls on old value", 0, oldValue.equalsCalls());
+    assertEquals("equals calls on new value", 0, newValue.equalsCalls());
     assertSame("same value", oldValue, sameResult.get(key));
     assertSame("equal value", newValue, equalResult.get(key));
     assertSame("equal value in putAll", newValue, equalPutAllResult.get(key));
