@@ -45,6 +45,10 @@
         <version>3.0.0-M5</version>
         <configuration>
           <argLine>${argLine}</argLine>
+          <!-- The property tests are nested classes, which the default exclude **/*$* skips. -->
+          <excludes>
+            <exclude/>
+          </excludes>
         </configuration>
       </plugin>
       <plugin>
