@@ -113,7 +113,7 @@ public abstract class AbstractSetMultimapProperties<K, V, CT extends SetMultimap
    * tuples and checks after each insertion if all inserted tuples are contained (quadratic
    * operation).
    */
-  @Property(trials = SQRT_TRIALS)
+  @Property(trials = STEPWISE_TRIALS)
   public void stepwiseContainsAfterInsert(@Size(max = 0) final CT emptyCollection,
       @Size(min = 1, max = MAX_SIZE) final java.util.HashSet<Map.Entry<K, V>> inputValues) {
 

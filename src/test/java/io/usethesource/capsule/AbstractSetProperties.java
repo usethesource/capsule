@@ -68,11 +68,10 @@ public abstract class AbstractSetProperties<T, CT extends Set.Immutable<T>> {
   }
 
   /**
-   * Inserted element by element, starting from an empty set. Keeps track of all so far inserted
-   * values and checks after each insertion if all inserted elements are contained (quadratic
-   * operation).
+   * Inserted element by element, starting from an empty set. Checks the size and hash code after
+   * each insertion.
    */
-  @Property(trials = SQRT_TRIALS)
+  @Property(trials = STEPWISE_TRIALS)
   public void stepwiseCheckSizeAfterInsertAll(@Size(max = 0) final CT emptySet,
       @Size(min = 1, max = MAX_SIZE) final java.util.HashSet<T> inputValues) {
 
@@ -99,7 +98,7 @@ public abstract class AbstractSetProperties<T, CT extends Set.Immutable<T>> {
    * values and checks after each insertion if all inserted elements are contained (quadratic
    * operation).
    */
-  @Property(trials = SQRT_TRIALS)
+  @Property(trials = STEPWISE_TRIALS)
   public void stepwiseContainsAfterInsert(@Size(max = 0) final CT emptySet,
       @Size(min = 1, max = MAX_SIZE) final java.util.HashSet<T> inputValues) {
 
