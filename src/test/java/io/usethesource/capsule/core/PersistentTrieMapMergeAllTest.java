@@ -214,6 +214,24 @@ public class PersistentTrieMapMergeAllTest {
   }
 
   @Test
+  public void matchingCollisionKeysAloneDoNotAllowReuseOfTheIncomingNode() {
+    final CollidableInteger first = key(1, 0);
+    final CollidableInteger second = key(2, 0);
+    final Map.Immutable<CollidableInteger, String> receiver =
+        PersistentTrieMap.of(first, "a", second, "b");
+    final Map.Immutable<CollidableInteger, String> incoming = receiver.__put(second, "c");
+    final String resolved = new String("c");
+
+    final Map.Immutable<CollidableInteger, String> result =
+        receiver.__mergeAll(incoming, (old, next) -> old == next ? old : resolved);
+
+    assertSame(resolved, result.get(second));
+    assertSame("c", incoming.get(second));
+    assertSame("b", receiver.get(second));
+    assertEquals(incoming.hashCode(), result.hashCode());
+  }
+
+  @Test
   public void sharedCollisionNodeNeedsNoKeyComparisonButStillCallsTheResolver() {
     final int bucketSize = 64;
 
