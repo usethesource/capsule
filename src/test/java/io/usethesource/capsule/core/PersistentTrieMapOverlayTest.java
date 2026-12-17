@@ -140,6 +140,23 @@ public class PersistentTrieMapOverlayTest {
   }
 
   @Test
+  public void replacingAValueReusesTheIncomingCollisionNodeInEitherOrder() {
+    final CollidableInteger first = key(1, 0);
+    final CollidableInteger second = key(2, 0);
+    final CollidableInteger third = key(3, 0);
+    final Map.Immutable<CollidableInteger, String> receiver =
+        PersistentTrieMap.of(first, "a", second, "b", third, "c");
+    final String replacement = new String("c");
+    final Map.Immutable<CollidableInteger, String> edited = receiver.__put(third, replacement);
+    final Map.Immutable<CollidableInteger, String> reversed =
+        PersistentTrieMap.of(third, replacement, second, "b", first, "a");
+
+    assertSame(edited, receiver.__putAll(edited));
+    assertSame(reversed, receiver.__putAll(reversed));
+    assertSame("c", receiver.get(third));
+  }
+
+  @Test
   public void oneSidedBranchesAreKeptAndEditsOnTheSamePathAreCombined() {
     // 0 and 32 share root slot 0, and 1 and 33 share root slot 1, so that each map holds a child
     // that the other one lacks.

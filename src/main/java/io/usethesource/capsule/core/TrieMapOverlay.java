@@ -569,6 +569,10 @@ final class TrieMapOverlay<K, V> {
     }
     for (int i = 0; i < size; i++) {
       final K key = keys == null ? left.getKey(i) : keys[i];
+      // Replacing a value leaves the keys in order, so try the same slot first.
+      if (node.getKey(i) == key && node.getValue(i) == values[i]) {
+        continue;
+      }
       boolean found = false;
       for (int j = 0; j < size && !found; j++) {
         found = node.getKey(j) == key && node.getValue(j) == values[i];
