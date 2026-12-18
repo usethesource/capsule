@@ -15,7 +15,10 @@ import java.lang.annotation.Target;
 import static java.lang.annotation.ElementType.*;
 
 /**
- * Indicates an experimental API that change at any time, without any stability or backwards compatibility guarantees.
+ * Indicates an experimental API. An experimental element can change in any release, without
+ * notice. No guarantee covers its source API, its binary API, its behaviour or its serialized
+ * form. If one release writes an instance of an experimental class to a stream, another release
+ * can fail to read it.
  */
 @Retention(RetentionPolicy.SOURCE)
 @Target(value = {ANNOTATION_TYPE, CONSTRUCTOR, FIELD, METHOD, PACKAGE, TYPE})
