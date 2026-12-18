@@ -195,18 +195,20 @@ public abstract class AbstractSetProperties<T, CT extends Set.Immutable<T>> {
   }
 
   @Property(trials = DEFAULT_TRIALS)
-  public void intersectEqualToDefaultImplementation(
+  public void intersectEqualToElementwiseReference(
+      @Size(max = 0) final CT emptySet,
       @Size(max = MAX_SIZE) final CT inputOne,
       @Size(max = MAX_SIZE) final CT inputTwo,
       @Size(max = MAX_SIZE) final CT inputShared) {
 
-    CT oneWithShared = (CT) inputOne.__insertAll(inputShared);
-    CT twoWithShared = (CT) inputTwo.__insertAll(inputShared);
+    final Set.Immutable<T> oneWithShared = checkedInsertAll(emptySet, inputOne, inputShared);
+    final Set.Immutable<T> twoWithShared = checkedInsertAll(emptySet, inputTwo, inputShared);
 
-    CT intersectNative = (CT) oneWithShared.intersect(twoWithShared);
-    CT intersectDefault = (CT) Set.Immutable.intersect(oneWithShared, twoWithShared);
+    final java.util.Set<T> expected = new HashSet<>(oneWithShared);
+    expected.retainAll(twoWithShared);
 
-    assertEquals(intersectDefault, intersectNative);
+    assertEqualToReference(emptySet, expected, oneWithShared.intersect(twoWithShared));
+    assertEqualToReference(emptySet, expected, oneWithShared.__retainAll(twoWithShared));
   }
 
   @Property(trials = DEFAULT_TRIALS)
@@ -267,10 +269,12 @@ public abstract class AbstractSetProperties<T, CT extends Set.Immutable<T>> {
       @Size(max = MAX_SIZE) final CT inputOne,
       @Size(max = MAX_SIZE) final CT inputTwo) {
 
-    CT unioned = (CT) inputOne.intersect(inputTwo);
+    CT unioned = (CT) inputOne.union(inputTwo);
 
-    assertTrue(unioned.stream().allMatch(inputOne::contains));
-    assertTrue(unioned.stream().allMatch(inputTwo::contains));
+    assertTrue(
+        unioned.stream().allMatch(item -> inputOne.contains(item) || inputTwo.contains(item)));
+    assertTrue(inputOne.stream().allMatch(unioned::contains));
+    assertTrue(inputTwo.stream().allMatch(unioned::contains));
   }
 
   @Property(trials = DEFAULT_TRIALS)
@@ -285,14 +289,20 @@ public abstract class AbstractSetProperties<T, CT extends Set.Immutable<T>> {
   }
 
   @Property(trials = DEFAULT_TRIALS)
-  public void unionEqualToDefaultImplementation(
+  public void unionEqualToElementwiseReference(
+      @Size(max = 0) final CT emptySet,
       @Size(max = MAX_SIZE) final CT inputOne,
-      @Size(max = MAX_SIZE) final CT inputTwo) {
+      @Size(max = MAX_SIZE) final CT inputTwo,
+      @Size(max = MAX_SIZE) final CT inputShared) {
 
-    CT unionNative = (CT) inputOne.union(inputTwo);
-    CT unionDefault = (CT) Set.Immutable.union(inputOne, inputTwo);
+    final Set.Immutable<T> oneWithShared = checkedInsertAll(emptySet, inputOne, inputShared);
+    final Set.Immutable<T> twoWithShared = checkedInsertAll(emptySet, inputTwo, inputShared);
 
-    assertEquals(unionDefault, unionNative);
+    final java.util.Set<T> expected = new HashSet<>(oneWithShared);
+    expected.addAll(twoWithShared);
+
+    assertEqualToReference(emptySet, expected, oneWithShared.union(twoWithShared));
+    assertEqualToReference(emptySet, expected, oneWithShared.__insertAll(twoWithShared));
   }
 
   @Property(trials = DEFAULT_TRIALS)
@@ -391,18 +401,45 @@ public abstract class AbstractSetProperties<T, CT extends Set.Immutable<T>> {
   }
 
   @Property(trials = DEFAULT_TRIALS)
-  public void subtractEqualToDefaultImplementation(
+  public void subtractEqualToElementwiseReference(
+      @Size(max = 0) final CT emptySet,
       @Size(max = MAX_SIZE) final CT inputOne,
       @Size(max = MAX_SIZE) final CT inputTwo,
       @Size(max = MAX_SIZE) final CT inputShared) {
 
-    CT oneWithShared = (CT) inputOne.__insertAll(inputShared);
-    CT twoWithShared = (CT) inputTwo.__insertAll(inputShared);
+    final Set.Immutable<T> oneWithShared = checkedInsertAll(emptySet, inputOne, inputShared);
+    final Set.Immutable<T> twoWithShared = checkedInsertAll(emptySet, inputTwo, inputShared);
 
-    CT subtractNative = (CT) oneWithShared.subtract(twoWithShared);
-    CT subtractDefault = (CT) Set.Immutable.subtract(oneWithShared, twoWithShared);
+    final java.util.Set<T> expected = new HashSet<>(oneWithShared);
+    expected.removeAll(twoWithShared);
 
-    assertEquals(subtractDefault, subtractNative);
+    assertEqualToReference(emptySet, expected, oneWithShared.subtract(twoWithShared));
+    assertEqualToReference(emptySet, expected, oneWithShared.__removeAll(twoWithShared));
+  }
+
+  private Set.Immutable<T> checkedInsertAll(final CT emptySet, final CT left, final CT right) {
+    final java.util.Set<T> expected = new HashSet<>(left);
+    expected.addAll(right);
+
+    final Set.Immutable<T> result = left.__insertAll(right);
+    assertEqualToReference(emptySet, expected, result);
+    return result;
+  }
+
+  /*
+   * Compares with a set built element by element, which for tries also checks the shape of the
+   * result, since trie equality compares nodes.
+   */
+  private void assertEqualToReference(
+      final CT emptySet, final java.util.Set<T> expected, final Set.Immutable<T> actual) {
+    final Set.Transient<T> builder = emptySet.asTransient();
+    expected.forEach(builder::__insert);
+    final Set.Immutable<T> reference = builder.freeze();
+
+    assertEquals(expected, actual);
+    assertEquals(expected.hashCode(), actual.hashCode());
+    assertEquals(reference, actual);
+    assertEquals(actual, reference);
   }
 
   @Property(trials = DEFAULT_TRIALS)
