@@ -142,7 +142,8 @@ final class TrieMapOverlay<K, V> {
       final PersistentTrieMap<K, V> receiver,
       final PersistentTrieMap<K, V> incoming,
       final BiFunction<? super V, ? super V, ? extends V> resolver) {
-    final io.usethesource.capsule.Map.Transient<K, V> editor = receiver.asTransient();
+    final PersistentTrieMap.TransientTrieMap<K, V> editor =
+        (PersistentTrieMap.TransientTrieMap<K, V>) receiver.asTransient();
     if (resolver == null) {
       return editor.__putAll(incoming) ? (PersistentTrieMap<K, V>) editor.freeze() : receiver;
     }
@@ -150,13 +151,14 @@ final class TrieMapOverlay<K, V> {
     boolean modified = false;
     for (Iterator<Map.Entry<K, V>> it = incoming.entryIterator(); it.hasNext(); ) {
       final Map.Entry<K, V> entry = it.next();
-      final V existing = editor.get(entry.getKey());
+      final Object existing = editor.findValue(entry.getKey());
       final V value =
-          existing == null
+          existing == PersistentTrieMap.NOT_FOUND
               ? entry.getValue()
-              : Objects.requireNonNull(
-                  resolver.apply(existing, entry.getValue()), "resolver result");
-      modified |= editor.__put(entry.getKey(), value) != value;
+              : resolver.apply((V) existing, entry.getValue());
+      final int sizeBefore = editor.size();
+      final V replaced = editor.__put(entry.getKey(), value);
+      modified |= editor.size() != sizeBefore || replaced != value;
     }
     return modified ? (PersistentTrieMap<K, V>) editor.freeze() : receiver;
   }
@@ -188,13 +190,16 @@ final class TrieMapOverlay<K, V> {
   private void add(final K key, final V value) {
     sizeDelta++;
     if (incomingValuesHaveStableHashCodes || hasStableHashCode(value)) {
-      hashDelta += key.hashCode() ^ value.hashCode();
+      hashDelta += (key == null ? 0 : key.hashCode()) ^ (value == null ? 0 : value.hashCode());
     } else {
       unstableValueDelta++;
     }
   }
 
   private boolean hasStableHashCode(final Object value) {
+    if (value == null) {
+      return true;
+    }
     final Class<?> type = value.getClass();
     if (type == lastStableValueClass) {
       return true;
@@ -220,14 +225,14 @@ final class TrieMapOverlay<K, V> {
   private void replace(final K key, final V previous, final V next) {
     if (previous != next) {
       replaced = true;
-      final int keyHash = key.hashCode();
+      final int keyHash = key == null ? 0 : key.hashCode();
       if (receiverValuesHaveStableHashCodes || hasStableHashCode(previous)) {
-        hashDelta -= keyHash ^ previous.hashCode();
+        hashDelta -= keyHash ^ (previous == null ? 0 : previous.hashCode());
       } else {
         unstableValueDelta--;
       }
       if ((resolver == null && incomingValuesHaveStableHashCodes) || hasStableHashCode(next)) {
-        hashDelta += keyHash ^ next.hashCode();
+        hashDelta += keyHash ^ (next == null ? 0 : next.hashCode());
       } else {
         unstableValueDelta++;
       }
@@ -238,7 +243,7 @@ final class TrieMapOverlay<K, V> {
     final V value =
         resolver == null
             ? incoming
-            : Objects.requireNonNull(resolver.apply(existing, incoming), "resolver result");
+            : resolver.apply(existing, incoming);
     replace(key, existing, value);
     return value;
   }
@@ -476,7 +481,7 @@ final class TrieMapOverlay<K, V> {
   private CompactMapNode<K, V> put(
       final CompactMapNode<K, V> node, final K key, final V value, final int shift) {
     final MapNodeResult<K, V> details = MapNodeResult.unchanged(receiverValuesHaveStableHashCodes);
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final CompactMapNode<K, V> result =
         (CompactMapNode<K, V>)
             node.updated(
@@ -495,7 +500,7 @@ final class TrieMapOverlay<K, V> {
       return result;
     }
     if (incomingValuesHaveStableHashCodes || hasStableHashCode(value)) {
-      hashDelta += keyHash ^ value.hashCode();
+      hashDelta += keyHash ^ (value == null ? 0 : value.hashCode());
     } else {
       unstableValueDelta++;
     }
@@ -532,7 +537,7 @@ final class TrieMapOverlay<K, V> {
   }
 
   private static <K> int hashOf(final K key) {
-    return key.hashCode();
+    return key == null ? 0 : key.hashCode();
   }
 
   private static <K, V> CompactMapNode<K, V> singleton(

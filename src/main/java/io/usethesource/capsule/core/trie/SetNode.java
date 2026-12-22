@@ -7,14 +7,11 @@
  */
 package io.usethesource.capsule.core.trie;
 
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 public interface SetNode<K, R extends SetNode<K, R>> extends Node {
 
   boolean contains(final K key, final int keyHash, final int shift);
-
-  Optional<K> findByKey(final K key, final int keyHash, final int shift);
 
   R updated(final AtomicReference<Thread> mutator, final K key, final int keyHash, final int shift,
             final SetNodeResult<K> details);
@@ -32,16 +29,6 @@ public interface SetNode<K, R extends SetNode<K, R>> extends Node {
 
   default ImmutablePayloadTuple<K> getPayload(final int index) {
     return ImmutablePayloadTuple.of(getKeyHash(index), getKey(index));
-  }
-
-  default Optional<K> findFirst() {
-    final ArrayView<K> elementArray = dataArray(0, 0);
-
-    if (elementArray.isEmpty()) {
-      return Optional.empty();
-    } else {
-      return Optional.of(elementArray.get(0));
-    }
   }
 
   int size();

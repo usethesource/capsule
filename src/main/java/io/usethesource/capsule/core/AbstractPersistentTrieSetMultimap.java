@@ -7,6 +7,8 @@
  */
 package io.usethesource.capsule.core;
 
+import java.util.Objects;
+
 import io.usethesource.capsule.Set;
 import io.usethesource.capsule.SetMultimap;
 import io.usethesource.capsule.core.trie.MultimapNode;
@@ -99,11 +101,12 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
 
   @Override
   public final SetMultimap.Immutable<K, V> __insert(K key, Set.Immutable<V> valueCollection) {
+    Objects.requireNonNull(valueCollection, "values");
     if (valueCollection.isEmpty()) {
       return this;
     }
 
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final C values = collectionToInternalFormat(valueCollection);
@@ -144,11 +147,12 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
 
   @Override
   public final SetMultimap.Immutable<K, V> __put(K key, Set.Immutable<V> valueCollection) {
+    Objects.requireNonNull(valueCollection, "values");
     if (valueCollection.isEmpty()) {
       return __remove(key);
     }
 
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final C values = collectionToInternalFormat(valueCollection);
@@ -196,7 +200,7 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
 
   @Override
   public final SetMultimap.Immutable<K, V> __remove(final K key, final V value) {
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =
@@ -231,7 +235,7 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
 
   @Override
   public final SetMultimap.Immutable<K, V> __remove(K key) {
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =

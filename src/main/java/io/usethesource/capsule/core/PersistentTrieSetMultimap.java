@@ -55,7 +55,11 @@ import static io.usethesource.capsule.util.BitmapUtils.isBitInBitmap;
 import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutableMap.entryOf;
 
 /**
- * Persistent trie-based set multi-map implementing the HCHAMP encoding.
+ * Persistent trie-based set multi-map implementing the HCHAMP encoding. Keys and values can be
+ * {@code null}, with hash code 0. The value sets of the multimap, and the sets that {@code get}
+ * returns, can come from the set factory that the system property
+ * {@code io.usethesource.capsule.Set.targetClass} configures. To hold {@code null} values, the
+ * sets of that factory must accept {@code null}.
  *
  * <p>A multimap serializes through the nested proxy class
  * {@code PersistentTrieSetMultimap$SerializationProxy}. The serialized form is {@link Experimental}
@@ -66,14 +70,8 @@ import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutab
  *   <li>the number of its values as an {@code int},
  *   <li>each of these values through {@code writeObject}.
  * </ul>
- * The stream holds no hash codes and no trie nodes. Writing throws
- * {@link java.io.NotSerializableException} for:
- * <ul>
- *   <li>a subclass of this class,
- *   <li>the transient that {@link #asTransient()} returns,
- *   <li>a multimap that holds a {@code null} value, which {@code __put} and {@code __insert} with
- *       a value set can build.
- * </ul>
+ * The stream holds no hash codes and no trie nodes. Writing a subclass of this class, or the
+ * transient that {@link #asTransient()} returns, throws {@link java.io.NotSerializableException}.
  *
  * <p>The reading JVM computes the hash codes again, so a read in another JVM finds keys with
  * identity hash codes, for example enum constants. A stream can hold equal keys, or equal values
@@ -85,7 +83,6 @@ import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutab
  * <ul>
  *   <li>has another format version,
  *   <li>has a negative number of keys, or a key with fewer than one value,
- *   <li>has a {@code null} key or a {@code null} value,
  *   <li>names this class.
  * </ul>
  * Earlier releases wrote streams that name this class. To migrate such a stream, read it with the
@@ -150,8 +147,8 @@ public class PersistentTrieSetMultimap<K, V> extends
     return new SerializationProxy(this);
   }
 
-  static void writeGroups(java.io.ObjectOutputStream out, SetMultimap<?, ?> multimap,
-      String family) throws java.io.IOException {
+  static void writeGroups(java.io.ObjectOutputStream out, SetMultimap<?, ?> multimap)
+      throws java.io.IOException {
     int groupCount = 0;
     Object groupKey = null;
     for (Iterator<?> it = multimap.tupleIterator((key, value) -> key); it.hasNext(); ) {
@@ -169,25 +166,22 @@ public class PersistentTrieSetMultimap<K, V> extends
       if (values.isEmpty()) {
         groupKey = entry.getKey();
       } else if (!Objects.equals(groupKey, entry.getKey())) {
-        writeGroup(out, groupKey, values, family);
+        writeGroup(out, groupKey, values);
         values.clear();
         groupKey = entry.getKey();
       }
       values.add(entry.getValue());
     }
     if (!values.isEmpty()) {
-      writeGroup(out, groupKey, values, family);
+      writeGroup(out, groupKey, values);
     }
   }
 
   private static void writeGroup(java.io.ObjectOutputStream out, Object key,
-      List<Object> values, String family) throws java.io.IOException {
+      List<Object> values) throws java.io.IOException {
     out.writeObject(key);
     out.writeInt(values.size());
     for (Object value : values) {
-      if (value == null) {
-        throw new java.io.NotSerializableException("Null value in " + family);
-      }
       out.writeObject(value);
     }
   }
@@ -202,36 +196,24 @@ public class PersistentTrieSetMultimap<K, V> extends
     for (int k = 0; k < keyCount; k++) {
       final Object key = in.readObject();
       final int valueCount = in.readInt();
-      if (key == null) {
-        throw new java.io.InvalidObjectException("Null key in serialized " + family);
-      }
       if (valueCount < 1) {
         throw new java.io.InvalidObjectException(
             "Serialized " + family + " key with value count " + valueCount);
       }
       if (valueCount == 1 || builder.containsKey(key)) {
         for (int v = 0; v < valueCount; v++) {
-          builder.__insert(key, readValue(in, family));
+          builder.__insert(key, in.readObject());
         }
       } else {
         // A set that a transient builds keeps a reference to the mutator of the transient.
         io.usethesource.capsule.Set.Immutable<Object> values =
-            PersistentTrieSet.of(readValue(in, family));
+            PersistentTrieSet.of(in.readObject());
         for (int v = 1; v < valueCount; v++) {
-          values = values.__insert(readValue(in, family));
+          values = values.__insert(in.readObject());
         }
         builder.__put(key, values);
       }
     }
-  }
-
-  private static Object readValue(java.io.ObjectInputStream in, String family)
-      throws java.io.IOException, ClassNotFoundException {
-    final Object value = in.readObject();
-    if (value == null) {
-      throw new java.io.InvalidObjectException("Null value in serialized " + family);
-    }
-    return value;
   }
 
   private static final class SerializationProxy implements java.io.Serializable {
@@ -249,7 +231,7 @@ public class PersistentTrieSetMultimap<K, V> extends
     private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
       out.defaultWriteObject();
       out.writeInt(FORMAT_VERSION);
-      writeGroups(out, multimap, "multimap");
+      writeGroups(out, multimap);
     }
 
     private void readObject(java.io.ObjectInputStream in)
@@ -366,7 +348,7 @@ public class PersistentTrieSetMultimap<K, V> extends
     @Override
     public final V unbox(io.usethesource.capsule.Set.Immutable<V> values) {
       assert mustUnbox(values);
-      return values.findFirst().get();
+      return values.iterator().next();
     }
 
     static final boolean isAllowedToEdit(AtomicReference<?> x, AtomicReference<?> y) {
@@ -957,7 +939,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final V currentVal = getSingletonValue(dataIndex);
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoSingletonPairs(currentKey,
-              currentVal, currentKey.hashCode(), key, value, keyHash,
+              currentVal, (currentKey == null ? 0 : currentKey.hashCode()), key, value, keyHash,
               shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE), 1);
@@ -988,7 +970,8 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues =
               getCollectionValue(collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(
-              currentCollKey, currentValues, currentCollKey.hashCode(), key,
+              currentCollKey, currentValues,
+                  (currentCollKey == null ? 0 : currentCollKey.hashCode()), key,
               value, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE), 1);
@@ -1047,7 +1030,8 @@ public class PersistentTrieSetMultimap<K, V> extends
           final V currentVal = getSingletonValue(dataIndex);
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(key,
-              values, keyHash, currentKey, currentVal, currentKey.hashCode(),
+              values, keyHash, currentKey, currentVal,
+                  (currentKey == null ? 0 : currentKey.hashCode()),
               shift + BIT_PARTITION_SIZE);
           final int sizeDelta = values.size();
 
@@ -1081,7 +1065,8 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues =
               getCollectionValue(collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoCollectionPairs(
-              currentCollKey, currentValues, currentCollKey.hashCode(), key,
+              currentCollKey, currentValues,
+                  (currentCollKey == null ? 0 : currentCollKey.hashCode()), key,
               values, keyHash, shift + BIT_PARTITION_SIZE);
           final int sizeDelta = values.size();
 
@@ -1115,7 +1100,7 @@ public class PersistentTrieSetMultimap<K, V> extends
                                                        io.usethesource.capsule.Set.Immutable<V> values, int keyHash, int shift,
                                                        MultimapResult<K, V, io.usethesource.capsule.Set.Immutable<V>> details) {
       if (values.size() == 1) {
-        final V value = values.findFirst().get();
+        final V value = values.iterator().next();
         return updatedSingle(mutator, key, value, keyHash, shift, details);
       } else {
         return updatedMultiple(mutator, key, values, keyHash, shift, details);
@@ -1157,7 +1142,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final V currentVal = getSingletonValue(dataIndex);
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoSingletonPairs(currentKey,
-              currentVal, currentKey.hashCode(), key, value, keyHash,
+              currentVal, (currentKey == null ? 0 : currentKey.hashCode()), key, value, keyHash,
               shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE));
@@ -1181,7 +1166,8 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues =
               getCollectionValue(collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(
-              currentCollKey, currentValues, currentCollKey.hashCode(), key,
+              currentCollKey, currentValues,
+                  (currentCollKey == null ? 0 : currentCollKey.hashCode()), key,
               value, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE));
@@ -1238,7 +1224,7 @@ public class PersistentTrieSetMultimap<K, V> extends
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(key,
               values, keyHash, currentKey, currentVal,
-              currentKey.hashCode(), shift + BIT_PARTITION_SIZE);
+              (currentKey == null ? 0 : currentKey.hashCode()), shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE_COLLECTION));
           return copyAndMigrateFromSingletonToNode(mutator, bitpos, subNodeNew);
@@ -1265,7 +1251,8 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues = getCollectionValue(
               collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoCollectionPairs(
-              currentCollKey, currentValues, currentCollKey.hashCode(), key,
+              currentCollKey, currentValues,
+                  (currentCollKey == null ? 0 : currentCollKey.hashCode()), key,
               values, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE_COLLECTION));
@@ -2522,7 +2509,7 @@ public class PersistentTrieSetMultimap<K, V> extends
     V getSingletonValue(int index) {
       return collisionContent.stream()
           .filter(kImmutableSetEntry -> kImmutableSetEntry.getValue().size() == 1).skip(index)
-          .findAny().get().getValue().stream().findAny().get();
+          .findAny().get().getValue().iterator().next();
     }
 
     @Override
@@ -2728,7 +2715,7 @@ public class PersistentTrieSetMultimap<K, V> extends
         io.usethesource.capsule.Set.Immutable<V> values =
             optionalTuple.get().getValue();
 
-        if (values.size() == 1 && values.findFirst().get() == value) {
+        if (values.size() == 1 && values.iterator().next() == value) {
           return this;
         }
 

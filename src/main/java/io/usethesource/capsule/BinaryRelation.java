@@ -10,6 +10,13 @@ package io.usethesource.capsule;
 import io.usethesource.capsule.annotation.Experimental;
 import io.usethesource.capsule.core.PersistentBidirectionalTrieSetMultimap;
 
+/**
+ * A set multimap that keeps its inverse, with persistent and transient (single-thread builder)
+ * variants.
+ *
+ * <p>Keys and values can be {@code null}, with hash code 0. A {@code null} value is a
+ * {@code null} key of the {@link #inverse()}.
+ */
 @Experimental
 public interface BinaryRelation<T, U> extends SetMultimap<T, U> {
 

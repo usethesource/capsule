@@ -17,6 +17,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -28,7 +29,6 @@ import io.usethesource.capsule.SerializationElements.TransientId;
 import io.usethesource.capsule.SerializationStreams.ProxyStream;
 import io.usethesource.capsule.StableHashCode;
 import io.usethesource.capsule.Vector;
-import io.usethesource.capsule.core.trie.MapNodeResult;
 import io.usethesource.capsule.generators.CollidableInteger;
 import java.io.InvalidClassException;
 import java.io.InvalidObjectException;
@@ -350,19 +350,15 @@ public class PersistentTrieMapSerializationTest {
   }
 
   @Test
-  public void streamWithANullKeyIsRejected() {
+  public void streamWithANullKeyReadsBack() throws Exception {
     final byte[] form = proxyStream(PROXY).ints(1, 2).strings("a", "x", null, "y").end();
-    final InvalidObjectException e =
-        assertThrows(InvalidObjectException.class, () -> deserialize(form));
-    assertEquals("Null key in serialized map", e.getMessage());
+    assertEquals(PersistentTrieMap.of("a", "x").__put(null, "y"), deserialize(form));
   }
 
   @Test
-  public void streamWithANullValueIsRejected() {
+  public void streamWithANullValueReadsBack() throws Exception {
     final byte[] form = proxyStream(PROXY).ints(1, 2).strings("a", "x", "b", null).end();
-    final InvalidObjectException e =
-        assertThrows(InvalidObjectException.class, () -> deserialize(form));
-    assertEquals("Null value in serialized map", e.getMessage());
+    assertEquals(PersistentTrieMap.of("a", "x").__put("b", null), deserialize(form));
   }
 
   @Test
@@ -550,18 +546,17 @@ public class PersistentTrieMapSerializationTest {
   }
 
   @Test
-  public void mapWithANullValueIsNotSerializable() {
-    final PersistentTrieMap<Object, Object> one =
-        (PersistentTrieMap<Object, Object>) PersistentTrieMap.<Object, Object>of(1, "one");
-    final PersistentTrieMap.AbstractMapNode<Object, Object> rootNode = one.getRootNode()
-        .updated(null, 2, null, 2, 0,
-            MapNodeResult.unchanged());
+  public void mapWithNullKeysAndValuesRoundTrips() throws Exception {
     final Map.Immutable<Object, Object> map =
-        new PersistentTrieMap<>(rootNode, one.hashCode(), 2, 0);
-    assertTrue("the map holds a null value", map.containsValue(null));
-    final NotSerializableException e =
-        assertThrows(NotSerializableException.class, () -> serialize(map));
-    assertEquals("Null value in map", e.getMessage());
+        PersistentTrieMap.of(1, "one").__put(2, null).__put(null, "null key").__put(0, null);
+    final Map.Immutable<Object, Object> copy = deserialize(serialize(map));
+    assertEquals(map, copy);
+    assertEquals("hash code", map.hashCode(), copy.hashCode());
+    assertEquals("iteration order", new ArrayList<>(map.entrySet()),
+        new ArrayList<>(copy.entrySet()));
+    assertEquals("value of the null key", "null key", copy.get(null));
+    assertTrue("a key with a null value", copy.containsKey(2));
+    assertNull("its value", copy.get(2));
   }
 
   @Test

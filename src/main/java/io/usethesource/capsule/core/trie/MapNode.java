@@ -7,14 +7,11 @@
  */
 package io.usethesource.capsule.core.trie;
 
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 public interface MapNode<K, V, R extends MapNode<K, V, R>> extends Node {
 
   boolean containsKey(final K key, final int keyHash, final int shift);
-
-  Optional<V> findByKey(final K key, final int keyHash, final int shift);
 
   R updated(final AtomicReference<Thread> mutator, final K key,
             final V val, final int keyHash, final int shift, final MapNodeResult<K, V> details);

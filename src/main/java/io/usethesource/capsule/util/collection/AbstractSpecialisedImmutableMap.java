@@ -33,13 +33,12 @@ import io.usethesource.capsule.util.iterator.SupplierIterator;
  * <p>Reading builds the map with the {@code mapOf} method that has one key parameter and one value
  * parameter per entry. For equal keys in the stream, for example mutable keys that became equal,
  * the map keeps the first key and the last value. The map then reads back at the smaller size.
- * Reading accepts a {@code null} key only as the last key, as the {@code mapOf} methods do. Each
- * value can be {@code null}. The empty map reads back as the instance that {@link #mapOf()}
- * returns. Reading throws {@link java.io.InvalidObjectException} for a stream that:
+ * Keys and values can be {@code null}. The empty map reads back as the instance that
+ * {@link #mapOf()} returns. Reading throws {@link java.io.InvalidObjectException} for a stream
+ * that:
  * <ul>
  *   <li>has another format version,
  *   <li>has a size below 0 or above 5,
- *   <li>has a {@code null} key before the last key,
  *   <li>names one of these classes.
  * </ul>
  * Earlier releases wrote streams that name these classes. To migrate such a stream, read it with
@@ -132,12 +131,6 @@ public abstract class AbstractSpecialisedImmutableMap<K, V>
         keys[i] = in.readObject();
         vals[i] = in.readObject();
       }
-      for (int i = 0; i < size - 1; i++) {
-        if (keys[i] == null) {
-          throw new java.io.InvalidObjectException(
-              "Null key before the last key in serialized map");
-        }
-      }
       int distinct = 0;
       for (int i = 0; i < size; i++) {
         final int index = indexOf(keys, distinct, keys[i]);
@@ -153,7 +146,7 @@ public abstract class AbstractSpecialisedImmutableMap<K, V>
 
     private static int indexOf(Object[] keys, int length, Object key) {
       for (int i = 0; i < length; i++) {
-        if (keys[i].equals(key)) {
+        if ((keys[i] == null ? key == null : keys[i].equals(key))) {
           return i;
         }
       }
@@ -480,7 +473,7 @@ class Map1<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsKey(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
     } else {
       return false;
@@ -489,7 +482,7 @@ class Map1<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsValue(Object val) {
-    if (val.equals(val1)) {
+    if ((val == null ? val1 == null : val.equals(val1))) {
       return true;
     } else {
       return false;
@@ -498,7 +491,7 @@ class Map1<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public V get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return val1;
     } else {
       return null;
@@ -572,7 +565,7 @@ class Map1<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __put(K key, V val) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key, val);
     } else {
       return mapOf(key1, val1, key, val);
@@ -581,7 +574,7 @@ class Map1<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf();
     } else {
       return this;
@@ -617,7 +610,7 @@ class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
   private final V val2;
 
   Map2(final K key1, final V val1, final K key2, final V val2) {
-    if (key1.equals(key2)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))) {
       throw new IllegalArgumentException("Duplicate keys are not allowed in specialised map.");
     }
 
@@ -630,9 +623,9 @@ class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsKey(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
     } else {
       return false;
@@ -641,9 +634,9 @@ class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsValue(Object val) {
-    if (val.equals(val1)) {
+    if ((val == null ? val1 == null : val.equals(val1))) {
       return true;
-    } else if (val.equals(val2)) {
+    } else if ((val == null ? val2 == null : val.equals(val2))) {
       return true;
     } else {
       return false;
@@ -652,9 +645,9 @@ class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public V get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return val1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return val2;
     } else {
       return null;
@@ -734,9 +727,9 @@ class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __put(K key, V val) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key, val, key2, val2);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1, key, val);
     } else {
       return mapOf(key1, val1, key2, val2, key, val);
@@ -745,9 +738,9 @@ class Map2<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key2, val2);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1);
     } else {
       return this;
@@ -787,7 +780,9 @@ class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
   private final V val3;
 
   Map3(final K key1, final V val1, final K key2, final V val2, final K key3, final V val3) {
-    if (key1.equals(key2) || key1.equals(key3) || key2.equals(key3)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))
+        || (key1 == null ? key3 == null : key1.equals(key3))
+        || (key2 == null ? key3 == null : key2.equals(key3))) {
       throw new IllegalArgumentException("Duplicate keys are not allowed in specialised map.");
     }
 
@@ -803,11 +798,11 @@ class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsKey(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return true;
     } else {
       return false;
@@ -816,11 +811,11 @@ class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsValue(Object val) {
-    if (val.equals(val1)) {
+    if ((val == null ? val1 == null : val.equals(val1))) {
       return true;
-    } else if (val.equals(val2)) {
+    } else if ((val == null ? val2 == null : val.equals(val2))) {
       return true;
-    } else if (val.equals(val3)) {
+    } else if ((val == null ? val3 == null : val.equals(val3))) {
       return true;
     } else {
       return false;
@@ -829,11 +824,11 @@ class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public V get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return val1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return val2;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return val3;
     } else {
       return null;
@@ -917,11 +912,11 @@ class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __put(K key, V val) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key, val, key2, val2, key3, val3);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1, key, val, key3, val3);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return mapOf(key1, val1, key2, val2, key, val);
     } else {
       return mapOf(key1, val1, key2, val2, key3, val3, key, val);
@@ -930,11 +925,11 @@ class Map3<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key2, val2, key3, val3);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1, key3, val3);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return mapOf(key1, val1, key2, val2);
     } else {
       return this;
@@ -979,8 +974,12 @@ class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   Map4(final K key1, final V val1, final K key2, final V val2, final K key3, final V val3,
       final K key4, final V val4) {
-    if (key1.equals(key2) || key1.equals(key3) || key1.equals(key4) || key2.equals(key3)
-        || key2.equals(key4) || key3.equals(key4)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))
+        || (key1 == null ? key3 == null : key1.equals(key3))
+        || (key1 == null ? key4 == null : key1.equals(key4))
+        || (key2 == null ? key3 == null : key2.equals(key3))
+        || (key2 == null ? key4 == null : key2.equals(key4))
+        || (key3 == null ? key4 == null : key3.equals(key4))) {
       throw new IllegalArgumentException("Duplicate keys are not allowed in specialised map.");
     }
 
@@ -999,13 +998,13 @@ class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsKey(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return true;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return true;
     } else {
       return false;
@@ -1014,13 +1013,13 @@ class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsValue(Object val) {
-    if (val.equals(val1)) {
+    if ((val == null ? val1 == null : val.equals(val1))) {
       return true;
-    } else if (val.equals(val2)) {
+    } else if ((val == null ? val2 == null : val.equals(val2))) {
       return true;
-    } else if (val.equals(val3)) {
+    } else if ((val == null ? val3 == null : val.equals(val3))) {
       return true;
-    } else if (val.equals(val4)) {
+    } else if ((val == null ? val4 == null : val.equals(val4))) {
       return true;
     } else {
       return false;
@@ -1029,13 +1028,13 @@ class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public V get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return val1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return val2;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return val3;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return val4;
     } else {
       return null;
@@ -1123,13 +1122,13 @@ class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __put(K key, V val) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key, val, key2, val2, key3, val3, key4, val4);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1, key, val, key3, val3, key4, val4);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return mapOf(key1, val1, key2, val2, key, val, key4, val4);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return mapOf(key1, val1, key2, val2, key3, val3, key, val);
     } else {
       return mapOf(key1, val1, key2, val2, key3, val3, key4, val4, key, val);
@@ -1138,13 +1137,13 @@ class Map4<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key2, val2, key3, val3, key4, val4);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1, key3, val3, key4, val4);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return mapOf(key1, val1, key2, val2, key4, val4);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return mapOf(key1, val1, key2, val2, key3, val3);
     } else {
       return this;
@@ -1195,9 +1194,16 @@ class Map5<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   Map5(final K key1, final V val1, final K key2, final V val2, final K key3, final V val3,
       final K key4, final V val4, final K key5, final V val5) {
-    if (key1.equals(key2) || key1.equals(key3) || key1.equals(key4) || key1.equals(key5)
-        || key2.equals(key3) || key2.equals(key4) || key2.equals(key5) || key3.equals(key4)
-        || key3.equals(key5) || key4.equals(key5)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))
+        || (key1 == null ? key3 == null : key1.equals(key3))
+        || (key1 == null ? key4 == null : key1.equals(key4))
+        || (key1 == null ? key5 == null : key1.equals(key5))
+        || (key2 == null ? key3 == null : key2.equals(key3))
+        || (key2 == null ? key4 == null : key2.equals(key4))
+        || (key2 == null ? key5 == null : key2.equals(key5))
+        || (key3 == null ? key4 == null : key3.equals(key4))
+        || (key3 == null ? key5 == null : key3.equals(key5))
+        || (key4 == null ? key5 == null : key4.equals(key5))) {
       throw new IllegalArgumentException("Duplicate keys are not allowed in specialised map.");
     }
 
@@ -1219,15 +1225,15 @@ class Map5<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsKey(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return true;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return true;
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return true;
     } else {
       return false;
@@ -1236,15 +1242,15 @@ class Map5<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public boolean containsValue(Object val) {
-    if (val.equals(val1)) {
+    if ((val == null ? val1 == null : val.equals(val1))) {
       return true;
-    } else if (val.equals(val2)) {
+    } else if ((val == null ? val2 == null : val.equals(val2))) {
       return true;
-    } else if (val.equals(val3)) {
+    } else if ((val == null ? val3 == null : val.equals(val3))) {
       return true;
-    } else if (val.equals(val4)) {
+    } else if ((val == null ? val4 == null : val.equals(val4))) {
       return true;
-    } else if (val.equals(val5)) {
+    } else if ((val == null ? val5 == null : val.equals(val5))) {
       return true;
     } else {
       return false;
@@ -1253,15 +1259,15 @@ class Map5<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public V get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return val1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return val2;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return val3;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return val4;
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return val5;
     } else {
       return null;
@@ -1353,15 +1359,15 @@ class Map5<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __put(K key, V val) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key, val, key2, val2, key3, val3, key4, val4, key5, val5);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1, key, val, key3, val3, key4, val4, key5, val5);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return mapOf(key1, val1, key2, val2, key, val, key4, val4, key5, val5);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return mapOf(key1, val1, key2, val2, key3, val3, key, val, key5, val5);
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return mapOf(key1, val1, key2, val2, key3, val3, key4, val4, key, val);
     } else {
       return mapOf(key1, val1, key2, val2, key3, val3, key4, val4, key5, val5, key, val);
@@ -1370,15 +1376,15 @@ class Map5<K, V> extends AbstractSpecialisedImmutableMap<K, V> {
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return mapOf(key2, val2, key3, val3, key4, val4, key5, val5);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return mapOf(key1, val1, key3, val3, key4, val4, key5, val5);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return mapOf(key1, val1, key2, val2, key4, val4, key5, val5);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return mapOf(key1, val1, key2, val2, key3, val3, key5, val5);
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return mapOf(key1, val1, key2, val2, key3, val3, key4, val4);
     } else {
       return this;

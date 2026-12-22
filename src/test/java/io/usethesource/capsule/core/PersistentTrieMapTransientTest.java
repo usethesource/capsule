@@ -82,25 +82,23 @@ public class PersistentTrieMapTransientTest {
       {collidingKey(11), collidingKey(12), collidingKey(13)};
 
   @Test
-  public void nullValueForExistingKeyLeavesTransientUnchanged() {
-    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(2), null, NullPointerException.class);
+  public void nullValueForExistingKeyIsStored() {
+    assertPutStoresTheValue(NODE_KEYS, key(2), null);
   }
 
   @Test
-  public void nullValueForNewKeyLeavesTransientUnchanged() {
-    assertFailedPutLeavesTransientUnchanged(NODE_KEYS, key(65), null, NullPointerException.class);
+  public void nullValueForNewKeyIsStored() {
+    assertPutStoresTheValue(NODE_KEYS, key(65), null);
   }
 
   @Test
-  public void nullValueForExistingKeyInCollisionNodeLeavesTransientUnchanged() {
-    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(11), null,
-        NullPointerException.class);
+  public void nullValueForExistingKeyInCollisionNodeIsStored() {
+    assertPutStoresTheValue(COLLISION_KEYS, collidingKey(11), null);
   }
 
   @Test
-  public void nullValueForNewKeyInCollisionNodeLeavesTransientUnchanged() {
-    assertFailedPutLeavesTransientUnchanged(COLLISION_KEYS, collidingKey(13), null,
-        NullPointerException.class);
+  public void nullValueForNewKeyInCollisionNodeIsStored() {
+    assertPutStoresTheValue(COLLISION_KEYS, collidingKey(13), null);
   }
 
   @Test
@@ -283,6 +281,34 @@ public class PersistentTrieMapTransientTest {
 
   private static Vector.Immutable<Object> unhashableVector() {
     return Vector.Immutable.of(new UnhashableValue());
+  }
+
+  private static void assertPutStoresTheValue(final CollidableInteger[] keys,
+      final CollidableInteger key, final Object value) {
+    final java.util.Map<CollidableInteger, Object> expected = new HashMap<>();
+    final Map.Transient<CollidableInteger, Object> map = PersistentTrieMap.transientOf();
+    Map.Immutable<CollidableInteger, Object> reference = PersistentTrieMap.of();
+
+    for (CollidableInteger k : keys) {
+      final String v = "value " + k.value();
+      expected.put(k, v);
+      map.__put(k, v);
+      reference = reference.__put(k, v);
+    }
+
+    expected.put(key, value);
+    map.__put(key, value);
+    reference = reference.__put(key, value);
+
+    assertSameEntries("transient", expected, key, value, map);
+    assertEquals("transient hashCode", expected.hashCode(), map.hashCode());
+
+    final Map.Immutable<CollidableInteger, Object> frozen = map.freeze();
+    assertSameEntries("frozen map", expected, key, value, frozen);
+    assertEquals("frozen map", reference, frozen);
+    assertEquals("frozen map hashCode", expected.hashCode(), frozen.hashCode());
+    assertEquals("persistent map", expected, reference);
+    assertEquals("persistent map hashCode", expected.hashCode(), reference.hashCode());
   }
 
   private static void assertFailedPutLeavesTransientUnchanged(final CollidableInteger[] keys,

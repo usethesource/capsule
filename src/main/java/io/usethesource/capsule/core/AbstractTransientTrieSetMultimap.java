@@ -7,6 +7,7 @@
  */
 package io.usethesource.capsule.core;
 
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -83,6 +84,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
 
   @Override
   public final boolean __insert(K key, io.usethesource.capsule.Set.Immutable<V> valueCollection) {
+    Objects.requireNonNull(valueCollection, "values");
     if (mutator.get() == null) {
       throw new IllegalStateException("Transient already frozen.");
     }
@@ -91,7 +93,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
       return false;
     }
 
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final C values = collectionToInternalFormat(valueCollection);
@@ -134,6 +136,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
   
   @Override
   public final boolean __put(K key, io.usethesource.capsule.Set.Immutable<V> valueCollection) {
+    Objects.requireNonNull(valueCollection, "values");
     if (mutator.get() == null) {
       throw new IllegalStateException("Transient already frozen.");
     }
@@ -142,7 +145,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
       return __remove(key);
     }
 
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final C values = collectionToInternalFormat(valueCollection);
@@ -198,7 +201,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
       throw new IllegalStateException("Transient already frozen.");
     }
 
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =
@@ -239,7 +242,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
       throw new IllegalStateException("Transient already frozen.");
     }
 
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =
@@ -324,6 +327,9 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
       extends SetMultimapTupleIterator<K, V, C, R, T> {
 
     final AbstractTransientTrieSetMultimap<K, V, C, R> collection;
+    K lastKey;
+    V lastValue;
+    boolean canRemove;
 
     public TransientSetMultimapTupleIterator(
         final AbstractTransientTrieSetMultimap<K, V, C, R> collection,
@@ -334,13 +340,21 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
 
     @Override
     public T next() {
-      return super.next();
+      final T tuple = super.next();
+      lastKey = currentKey;
+      lastValue = currentValue;
+      canRemove = true;
+      return tuple;
     }
 
     @Override
     public void remove() {
       // TODO: test removal at iteration rigorously
-      collection.__remove(currentKey, currentValue);
+      if (!canRemove) {
+        throw new IllegalStateException();
+      }
+      canRemove = false;
+      collection.__remove(lastKey, lastValue);
     }
   }
 

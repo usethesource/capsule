@@ -13,6 +13,14 @@ import java.util.function.BiFunction;
 
 import io.usethesource.capsule.core.PersistentTrieMap;
 
+/**
+ * A map with persistent and transient (single-thread builder) variants. The edit operations of
+ * {@link Immutable} return the result as a map, and those of {@link Transient} change the builder.
+ *
+ * <p>Keys and values can be {@code null}, with hash code 0. As in {@link java.util.Map},
+ * {@code get} returns {@code null} for a missing key and for a key that maps to {@code null}.
+ * {@code containsKey} tells the two apart.
+ */
 public interface Map<K, V> extends java.util.Map<K, V> {
 
   @Override
@@ -75,14 +83,20 @@ public interface Map<K, V> extends java.util.Map<K, V> {
      * input before the first resolver call. An exception that the resolver throws propagates to
      * the caller.
      *
+     * <p>Unlike {@link java.util.Map#merge}, this method treats {@code null} as an ordinary value:
+     * <ul>
+     *   <li>A key that maps to {@code null} is a key that the map contains. The resolver receives
+     *       {@code null} as the value of this map.
+     *   <li>A {@code null} value of {@code incoming} is a value like any other.
+     *   <li>A {@code null} result of the resolver maps the key to {@code null}. It does not remove
+     *       the mapping.
+     * </ul>
+     *
      * @param incoming the mappings to combine with this map
-     * @param resolver computes the value for a key that both maps contain, and must not return
-     *     {@code null}
+     * @param resolver computes the value for a key that both maps contain
      * @return the union of the mappings, with resolved values for common keys
      * @throws IllegalArgumentException if two keys of {@code incoming} are equal
-     * @throws NullPointerException if {@code incoming} or {@code resolver} is {@code null}, if
-     *     {@code incoming} contains a {@code null} key or value, or if the resolver returns
-     *     {@code null}
+     * @throws NullPointerException if {@code incoming} or {@code resolver} is {@code null}
      */
     default Map.Immutable<K, V> __mergeAll(
         final java.util.Map<? extends K, ? extends V> incoming,
