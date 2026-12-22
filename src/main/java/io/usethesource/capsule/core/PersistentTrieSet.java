@@ -261,15 +261,11 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
     return hash == targetHash && size == targetSize;
   }
 
-  public static final int transformHashCode(final int hash) {
-    return hash;
-  }
-
   @Override
   public boolean contains(final Object o) {
     try {
       final K key = (K) o;
-      return rootNode.contains(key, transformHashCode(key.hashCode()), 0);
+      return rootNode.contains(key, key.hashCode(), 0);
     } catch (ClassCastException unused) {
       return false;
     }
@@ -279,7 +275,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
   public K get(final Object o) {
     try {
       final K key = (K) o;
-      final Optional<K> result = rootNode.findByKey(key, transformHashCode(key.hashCode()), 0);
+      final Optional<K> result = rootNode.findByKey(key, key.hashCode(), 0);
 
       if (result.isPresent()) {
         return result.get();
@@ -297,7 +293,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
     final SetNodeResult<K> details = SetNodeResult.unchanged();
 
     final AbstractSetNode<K> newRootNode = rootNode.updated(null, key,
-        transformHashCode(keyHash), 0, details);
+        keyHash, 0, details);
 
     if (details.isModified()) {
       return new PersistentTrieSet<K>(newRootNode, cachedHashCode + keyHash, cachedSize + 1);
@@ -371,7 +367,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
     final SetNodeResult<K> details = SetNodeResult.unchanged();
 
     final AbstractSetNode<K> newRootNode = rootNode.removed(null, key,
-        transformHashCode(keyHash), 0, details);
+        keyHash, 0, details);
 
     if (details.isModified()) {
       return new PersistentTrieSet<K>(newRootNode, cachedHashCode - keyHash, cachedSize - 1);
@@ -969,7 +965,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
           return this;
         } else {
           final AbstractSetNode<K> subNodeNew = mergeTwoKeyValPairs(currentKey,
-              transformHashCode(currentKey.hashCode()), key, keyHash, shift + BIT_PARTITION_SIZE);
+              currentKey.hashCode(), key, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified();
           details.updateDeltaSize(1);
@@ -1959,7 +1955,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
     public boolean contains(final Object o) {
       try {
         final K key = (K) o;
-        return rootNode.contains(key, transformHashCode(key.hashCode()), 0);
+        return rootNode.contains(key, key.hashCode(), 0);
       } catch (ClassCastException unused) {
         return false;
       }
@@ -1970,7 +1966,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
       try {
         final K key = (K) o;
         final Optional<K> result =
-            rootNode.findByKey(key, transformHashCode(key.hashCode()), 0);
+            rootNode.findByKey(key, key.hashCode(), 0);
 
         if (result.isPresent()) {
           return result.get();
@@ -1991,7 +1987,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
       final SetNodeResult<K> details = SetNodeResult.unchanged();
 
       final AbstractSetNode<K> newRootNode =
-          rootNode.updated(mutator, key, transformHashCode(keyHash), 0, details);
+          rootNode.updated(mutator, key, keyHash, 0, details);
 
       if (details.isModified()) {
 
@@ -2032,7 +2028,7 @@ public class PersistentTrieSet<K> implements Set.Immutable<K>, java.io.Serializa
       final SetNodeResult<K> details = SetNodeResult.unchanged();
 
       final AbstractSetNode<K> newRootNode =
-          rootNode.removed(mutator, key, transformHashCode(keyHash), 0, details);
+          rootNode.removed(mutator, key, keyHash, 0, details);
 
       if (details.isModified()) {
         rootNode = newRootNode;

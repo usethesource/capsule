@@ -1015,7 +1015,7 @@ public class PersistentTrieMapHashCodeTest {
 
   private static int rootSlot(Object key) {
     return PersistentTrieMap.CompactMapNode.mask(
-            PersistentTrieMap.transformHashCode(key.hashCode()), 0);
+            key.hashCode(), 0);
   }
 
   private static Map.Immutable<Object, Object> inOtherRootSlots(TraceState state,

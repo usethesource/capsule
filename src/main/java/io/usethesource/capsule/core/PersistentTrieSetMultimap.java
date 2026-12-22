@@ -957,7 +957,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final V currentVal = getSingletonValue(dataIndex);
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoSingletonPairs(currentKey,
-              currentVal, transformHashCode(currentKey.hashCode()), key, value, keyHash,
+              currentVal, currentKey.hashCode(), key, value, keyHash,
               shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE), 1);
@@ -988,7 +988,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues =
               getCollectionValue(collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(
-              currentCollKey, currentValues, transformHashCode(currentCollKey.hashCode()), key,
+              currentCollKey, currentValues, currentCollKey.hashCode(), key,
               value, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE), 1);
@@ -1047,7 +1047,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final V currentVal = getSingletonValue(dataIndex);
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(key,
-              values, keyHash, currentKey, currentVal, transformHashCode(currentKey.hashCode()),
+              values, keyHash, currentKey, currentVal, currentKey.hashCode(),
               shift + BIT_PARTITION_SIZE);
           final int sizeDelta = values.size();
 
@@ -1081,7 +1081,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues =
               getCollectionValue(collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoCollectionPairs(
-              currentCollKey, currentValues, transformHashCode(currentCollKey.hashCode()), key,
+              currentCollKey, currentValues, currentCollKey.hashCode(), key,
               values, keyHash, shift + BIT_PARTITION_SIZE);
           final int sizeDelta = values.size();
 
@@ -1157,7 +1157,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final V currentVal = getSingletonValue(dataIndex);
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoSingletonPairs(currentKey,
-              currentVal, transformHashCode(currentKey.hashCode()), key, value, keyHash,
+              currentVal, currentKey.hashCode(), key, value, keyHash,
               shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE));
@@ -1181,7 +1181,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues =
               getCollectionValue(collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(
-              currentCollKey, currentValues, transformHashCode(currentCollKey.hashCode()), key,
+              currentCollKey, currentValues, currentCollKey.hashCode(), key,
               value, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE));
@@ -1238,7 +1238,7 @@ public class PersistentTrieSetMultimap<K, V> extends
 
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeCollectionAndSingletonPairs(key,
               values, keyHash, currentKey, currentVal,
-              transformHashCode(currentKey.hashCode()), shift + BIT_PARTITION_SIZE);
+              currentKey.hashCode(), shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE_COLLECTION));
           return copyAndMigrateFromSingletonToNode(mutator, bitpos, subNodeNew);
@@ -1265,7 +1265,7 @@ public class PersistentTrieSetMultimap<K, V> extends
           final io.usethesource.capsule.Set.Immutable<V> currentValues = getCollectionValue(
               collIndex);
           final AbstractSetMultimapNode<K, V> subNodeNew = mergeTwoCollectionPairs(
-              currentCollKey, currentValues, transformHashCode(currentCollKey.hashCode()), key,
+              currentCollKey, currentValues, currentCollKey.hashCode(), key,
               values, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified(INSERTED_PAYLOAD, MultimapResult.Modification.flag(INSERTED_KEY, INSERTED_VALUE_COLLECTION));

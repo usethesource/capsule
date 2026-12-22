@@ -315,7 +315,7 @@ final class TrieSetAlgebra<K> {
   }
 
   private static <K> int hashOf(final K key) {
-    return PersistentTrieSet.transformHashCode(key.hashCode());
+    return key.hashCode();
   }
 
   private CompactSetNode<K> singleton(final K key, final int shift) {
