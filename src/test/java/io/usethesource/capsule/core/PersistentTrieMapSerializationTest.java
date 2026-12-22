@@ -554,7 +554,7 @@ public class PersistentTrieMapSerializationTest {
     final PersistentTrieMap<Object, Object> one =
         (PersistentTrieMap<Object, Object>) PersistentTrieMap.<Object, Object>of(1, "one");
     final PersistentTrieMap.AbstractMapNode<Object, Object> rootNode = one.getRootNode()
-        .updated(null, 2, null, PersistentTrieMap.transformHashCode(2), 0,
+        .updated(null, 2, null, 2, 0,
             MapNodeResult.unchanged());
     final Map.Immutable<Object, Object> map =
         new PersistentTrieMap<>(rootNode, one.hashCode(), 2, 0);

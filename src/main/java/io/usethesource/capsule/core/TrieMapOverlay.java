@@ -480,7 +480,7 @@ final class TrieMapOverlay<K, V> {
     final CompactMapNode<K, V> result =
         (CompactMapNode<K, V>)
             node.updated(
-                null, key, value, PersistentTrieMap.transformHashCode(keyHash), shift, details);
+                null, key, value, keyHash, shift, details);
 
     if (details.hasReplacedValue()) {
       replaced = true;
@@ -532,7 +532,7 @@ final class TrieMapOverlay<K, V> {
   }
 
   private static <K> int hashOf(final K key) {
-    return PersistentTrieMap.transformHashCode(key.hashCode());
+    return key.hashCode();
   }
 
   private static <K, V> CompactMapNode<K, V> singleton(

@@ -108,7 +108,7 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
 
     final C values = collectionToInternalFormat(valueCollection);
     final R newRootNode =
-        rootNode.inserted(null, key, values, transformHashCode(keyHash), 0, details);
+        rootNode.inserted(null, key, values, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {
@@ -153,7 +153,7 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
 
     final C values = collectionToInternalFormat(valueCollection);
     final R newRootNode =
-        rootNode.updated(null, key, values, transformHashCode(keyHash), 0, details);
+        rootNode.updated(null, key, values, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {
@@ -200,7 +200,7 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =
-        rootNode.removed(null, key, value, transformHashCode(keyHash), 0, details);
+        rootNode.removed(null, key, value, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {
@@ -235,7 +235,7 @@ public abstract class AbstractPersistentTrieSetMultimap<K, V, C extends Iterable
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =
-        rootNode.removed(null, key, transformHashCode(keyHash), 0, details);
+        rootNode.removed(null, key, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {

@@ -96,7 +96,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
 
     final C values = collectionToInternalFormat(valueCollection);
     final R newRootNode = rootNode
-        .inserted(mutator, key, values, transformHashCode(keyHash), 0, details);
+        .inserted(mutator, key, values, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {
@@ -147,7 +147,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
 
     final C values = collectionToInternalFormat(valueCollection);
     final R newRootNode =
-        rootNode.updated(mutator, key, values, transformHashCode(keyHash), 0, details);
+        rootNode.updated(mutator, key, values, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {
@@ -202,7 +202,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =
-        rootNode.removed(mutator, key, value, transformHashCode(keyHash), 0, details);
+        rootNode.removed(mutator, key, value, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {
@@ -243,7 +243,7 @@ public abstract class AbstractTransientTrieSetMultimap<K, V, C extends Iterable<
     final MultimapResult<K, V, C> details = MultimapResult.unchanged();
 
     final R newRootNode =
-        rootNode.removed(mutator, key, transformHashCode(keyHash), 0, details);
+        rootNode.removed(mutator, key, keyHash, 0, details);
 
     switch (details.getModificationEffect()) {
       case NOTHING: {
