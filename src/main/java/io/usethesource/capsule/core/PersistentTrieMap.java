@@ -19,7 +19,6 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
@@ -33,10 +32,9 @@ import io.usethesource.capsule.core.trie.MapNodeResult;
 import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutableMap.entryOf;
 
 /**
- * Persistent hash map, as a compressed hash-array mapped prefix tree (CHAMP). Keys and values
- * must not be {@code null}. {@code __put} and {@code __remove} throw
- * {@link NullPointerException} for a {@code null} argument, and leave a transient builder of
- * {@link #asTransient()} unchanged.
+ * Persistent hash map, as a compressed hash-array mapped prefix tree (CHAMP). Keys and values can
+ * be {@code null}, with hash code 0. A {@code null} key shares its path in the trie with the other
+ * keys of hash code 0, for example {@code 0} and the empty string.
  *
  * <p>Hash code and equality costs for a map of {@code n} entries:
  * <ul>
@@ -59,6 +57,7 @@ import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutab
  *
  * <p>A value has a stable hash code if one of these holds:
  * <ul>
+ *   <li>It is {@code null}.
  *   <li>It is an enum constant.
  *   <li>Its class uses the {@code hashCode} and {@code equals} methods of {@link Object}, as
  *       arrays do.
@@ -89,7 +88,7 @@ import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutab
  * {@link java.io.InvalidObjectException} for a stream that:
  * <ul>
  *   <li>has another format version,
- *   <li>has a negative size, a {@code null} key or a {@code null} value,
+ *   <li>has a negative size,
  *   <li>names this class.
  * </ul>
  * Earlier releases wrote streams that name this class. To migrate such a stream, read it with the
@@ -130,9 +129,11 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
   private static final boolean DEBUG = false;
 
+  static final Object NOT_FOUND = new Object();
+
   private final AbstractMapNode<K, V> rootNode;
   // The sum of key.hashCode() ^ value.hashCode() over the entries whose value has a stable hash
-  // code.
+  // code, with 0 as the hash code of null.
   private final int cachedHashCode;
   private final int cachedSize;
   private final int unstableValueCount;
@@ -189,9 +190,6 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       out.writeInt(map.size());
       for (Iterator<? extends Map.Entry<?, ?>> it = map.entryIterator(); it.hasNext(); ) {
         final Map.Entry<?, ?> entry = it.next();
-        if (entry.getValue() == null) {
-          throw new java.io.NotSerializableException("Null value in map");
-        }
         out.writeObject(entry.getKey());
         out.writeObject(entry.getValue());
       }
@@ -214,12 +212,6 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       for (int i = 0; i < size; i++) {
         final Object key = in.readObject();
         final Object value = in.readObject();
-        if (key == null) {
-          throw new java.io.InvalidObjectException("Null key in serialized map");
-        }
-        if (value == null) {
-          throw new java.io.InvalidObjectException("Null value in serialized map");
-        }
         builder.__put(key, value);
       }
       map = size == 0 ? PersistentTrieMap.of() : builder.freeze();
@@ -280,6 +272,10 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     return new EntryTally(rootNode).matches(targetHash, targetSize, targetUnstableValueCount);
   }
 
+  static boolean hasStableHashCode(final Object value) {
+    return value == null || hasStableHashCode(value, value.getClass());
+  }
+
   static boolean hasStableHashCode(final Object value, final Class<?> type) {
     if (StableHashCodes.isDecidedPerInstance(type)) {
       return StableHashCodes.isStableInstance(value);
@@ -288,8 +284,8 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   }
 
   private static <K, V> void recordReplacedValue(final MapNodeResult<K, V> details, final V value) {
-    if (details.storedValuesHaveStableHashCodes() || hasStableHashCode(value, value.getClass())) {
-      details.updated(value, value.hashCode());
+    if (details.storedValuesHaveStableHashCodes() || hasStableHashCode(value)) {
+      details.updated(value, (value == null ? 0 : value.hashCode()));
     } else {
       details.updatedWithoutHash(value);
     }
@@ -299,7 +295,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     int hash = 0;
     final int payloadArity = node.payloadArity();
     for (int i = 0; i < payloadArity; i++) {
-      hash += node.getKey(i).hashCode() ^ node.getValue(i).hashCode();
+      final Object key = node.getKey(i);
+      final Object val = node.getValue(i);
+      hash += (key == null ? 0 : key.hashCode()) ^ (val == null ? 0 : val.hashCode());
     }
     final int nodeArity = node.nodeArity();
     for (int i = 0; i < nodeArity; i++) {
@@ -321,9 +319,10 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     private void add(final AbstractMapNode<?, ?> node) {
       final int payloadArity = node.payloadArity();
       for (int i = 0; i < payloadArity; i++) {
+        final Object key = node.getKey(i);
         final Object val = node.getValue(i);
-        if (hasStableHashCode(val, val.getClass())) {
-          stableHashCode += node.getKey(i).hashCode() ^ val.hashCode();
+        if (hasStableHashCode(val)) {
+          stableHashCode += (key == null ? 0 : key.hashCode()) ^ (val == null ? 0 : val.hashCode());
         } else {
           unstableValueCount += 1;
         }
@@ -346,6 +345,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   public boolean containsKey(final Object o) {
     try {
       final K key = (K) o;
+      if (key == null) {
+        return rootNode.containsKey(null, 0, 0);
+      }
       return rootNode.containsKey(key, key.hashCode(), 0);
     } catch (ClassCastException unused) {
       return false;
@@ -366,13 +368,11 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   public V get(final Object o) {
     try {
       final K key = (K) o;
-      final Optional<V> result = rootNode.findByKey(key, key.hashCode(), 0);
-
-      if (result.isPresent()) {
-        return result.get();
-      } else {
-        return null;
-      }
+      final Object result =
+          key == null
+              ? rootNode.findValue(null, 0, 0)
+              : rootNode.findValue(key, key.hashCode(), 0);
+      return result == NOT_FOUND ? null : (V) result;
     } catch (ClassCastException unused) {
       return null;
     }
@@ -380,8 +380,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __put(final K key, final V val) {
-    final int keyHash = key.hashCode();
-    final Class<?> valType = val.getClass();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
     final AbstractMapNode<K, V> newRootNode = rootNode.updated(null, key, val,
@@ -397,17 +396,18 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
         } else {
           unstable -= 1;
         }
-        if (hasStableHashCode(val, valType)) {
-          hash += keyHash ^ val.hashCode();
+        if (hasStableHashCode(val)) {
+          hash += keyHash ^ (val == null ? 0 : val.hashCode());
         } else {
           unstable += 1;
         }
         return new PersistentTrieMap<K, V>(newRootNode, hash, cachedSize, unstable);
       }
 
-      if (hasStableHashCode(val, valType)) {
+      if (hasStableHashCode(val)) {
         return new PersistentTrieMap<K, V>(newRootNode,
-            cachedHashCode + ((keyHash ^ val.hashCode())), cachedSize + 1, unstableValueCount);
+            cachedHashCode + ((keyHash ^ (val == null ? 0 : val.hashCode()))), cachedSize + 1,
+                unstableValueCount);
       }
       return new PersistentTrieMap<K, V>(newRootNode, cachedHashCode, cachedSize + 1,
           unstableValueCount + 1);
@@ -459,7 +459,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     final io.usethesource.capsule.Map.Transient<K, V> entries = transientOf();
     map.forEach((key, value) -> {
       final int sizeBefore = entries.size();
-      entries.__put(Objects.requireNonNull(key, "key"), Objects.requireNonNull(value, "value"));
+      entries.__put(key, value);
       if (entries.size() == sizeBefore) {
         throw new IllegalArgumentException("incoming keys must be distinct under equals");
       }
@@ -478,7 +478,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
   @Override
   public io.usethesource.capsule.Map.Immutable<K, V> __remove(final K key) {
-    final int keyHash = key.hashCode();
+    final int keyHash = key == null ? 0 : key.hashCode();
     final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
     final AbstractMapNode<K, V> newRootNode = rootNode.removed(null, key,
@@ -703,15 +703,14 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
         try {
           final K key = (K) entry.getKey();
-          final Optional<V> result = rootNode
-              .findByKey(key, key.hashCode(), 0);
+          final Object result = rootNode.findValue(key, key == null ? 0 : key.hashCode(), 0);
 
-          if (!result.isPresent()) {
+          if (result == NOT_FOUND) {
             return false;
           } else {
             final V val = (V) entry.getValue();
 
-            if (!Objects.equals(result.get(), val)) {
+            if (!Objects.equals(result, val)) {
               return false;
             }
           }
@@ -873,6 +872,8 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
   // TODO: support {@code Iterable} interface like AbstractSetNode
   protected static abstract class AbstractMapNode<K, V> implements
       MapNode<K, V, AbstractMapNode<K, V>> {
+
+    abstract Object findValue(final K key, final int keyHash, final int shift);
 
     static final int TUPLE_LENGTH = 2;
 
@@ -1052,7 +1053,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
     static final <K, V> CompactMapNode<K, V> mergeTwoKeyValPairs(final K key0, final V val0,
         final int keyHash0, final K key1, final V val1, final int keyHash1, final int shift) {
-      assert !(key0.equals(key1));
+      assert !Objects.equals(key0, key1);
 
       if (shift >= HASH_CODE_LENGTH) {
         // throw new
@@ -1139,28 +1140,20 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     }
 
     @Override
-    public Optional<V> findByKey(final K key, final int keyHash, final int shift) {
+    Object findValue(final K key, final int keyHash, final int shift) {
       final int mask = mask(keyHash, shift);
       final int bitpos = bitpos(mask);
 
-      if ((dataMap() & bitpos) != 0) { // inplace value
+      if ((dataMap() & bitpos) != 0) {
         final int index = dataIndex(bitpos);
-        if (Objects.equals(getKey(index), key)) {
-          final V result = getValue(index);
-
-          return Optional.of(result);
-        }
-
-        return Optional.empty();
+        return Objects.equals(getKey(index), key) ? getValue(index) : NOT_FOUND;
       }
 
-      if ((nodeMap() & bitpos) != 0) { // node (not value)
-        final AbstractMapNode<K, V> subNode = nodeAt(bitpos);
-
-        return subNode.findByKey(key, keyHash, shift + BIT_PARTITION_SIZE);
+      if ((nodeMap() & bitpos) != 0) {
+        return nodeAt(bitpos).findValue(key, keyHash, shift + BIT_PARTITION_SIZE);
       }
 
-      return Optional.empty();
+      return NOT_FOUND;
     }
 
     @Override
@@ -1187,7 +1180,8 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
         } else {
           final V currentVal = getValue(dataIndex);
           final AbstractMapNode<K, V> subNodeNew =
-              mergeTwoKeyValPairs(currentKey, currentVal, currentKey.hashCode(),
+              mergeTwoKeyValPairs(currentKey, currentVal,
+                  (currentKey == null ? 0 : currentKey.hashCode()),
                   key, val, keyHash, shift + BIT_PARTITION_SIZE);
 
           details.modified();
@@ -1713,15 +1707,13 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     }
 
     @Override
-    public Optional<V> findByKey(final K key, final int keyHash, final int shift) {
+    Object findValue(final K key, final int keyHash, final int shift) {
       for (int i = 0; i < keys.length; i++) {
-        final K _key = keys[i];
-        if (Objects.equals(key, _key)) {
-          final V val = vals[i];
-          return Optional.of(val);
+        if (Objects.equals(key, keys[i])) {
+          return vals[i];
         }
       }
-      return Optional.empty();
+      return NOT_FOUND;
     }
 
     @Override
@@ -2206,7 +2198,11 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       return new EntryTally(rootNode).matches(targetHash, targetSize, targetUnstableValueCount);
     }
 
-    private boolean valueHasStableHashCode(final Object value, final Class<?> type) {
+    private boolean valueHasStableHashCode(final Object value) {
+      if (value == null) {
+        return true;
+      }
+      final Class<?> type = value.getClass();
       if (type == lastStableValueClass) {
         return true;
       }
@@ -2248,6 +2244,9 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
     public boolean containsKey(final Object o) {
       try {
         final K key = (K) o;
+        if (key == null) {
+          return rootNode.containsKey(null, 0, 0);
+        }
         return rootNode.containsKey(key, key.hashCode(), 0);
       } catch (ClassCastException unused) {
         return false;
@@ -2264,18 +2263,20 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
       return false;
     }
 
+    Object findValue(final Object o) {
+      final K key = (K) o;
+      return rootNode.findValue(key, key == null ? 0 : key.hashCode(), 0);
+    }
+
     @Override
     public V get(final Object o) {
       try {
         final K key = (K) o;
-        final Optional<V> result =
-            rootNode.findByKey(key, key.hashCode(), 0);
-
-        if (result.isPresent()) {
-          return result.get();
-        } else {
-          return null;
-        }
+        final Object result =
+            key == null
+                ? rootNode.findValue(null, 0, 0)
+                : rootNode.findValue(key, key.hashCode(), 0);
+        return result == NOT_FOUND ? null : (V) result;
       } catch (ClassCastException unused) {
         return null;
       }
@@ -2287,11 +2288,11 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
         throw new IllegalStateException("Transient already frozen.");
       }
 
-      final int keyHash = key.hashCode();
-      // A null value or a failing hashCode throws here, before updated changes the nodes that
-      // this transient owns.
-      final boolean valHasStableHashCode = valueHasStableHashCode(val, val.getClass());
-      final int valHashNew = valHasStableHashCode ? val.hashCode() : 0;
+      final int keyHash = key == null ? 0 : key.hashCode();
+      // A failing hashCode throws here, before rootNode.updated changes the nodes that this
+      // transient owns.
+      final boolean valHasStableHashCode = valueHasStableHashCode(val);
+      final int valHashNew = valHasStableHashCode ? (val == null ? 0 : val.hashCode()) : 0;
       final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
       final AbstractMapNode<K, V> newRootNode =
@@ -2363,7 +2364,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
         throw new IllegalStateException("Transient already frozen.");
       }
 
-      final int keyHash = key.hashCode();
+      final int keyHash = key == null ? 0 : key.hashCode();
       final MapNodeResult<K, V> details = MapNodeResult.unchanged(unstableValueCount == 0);
 
       final AbstractMapNode<K, V> newRootNode = rootNode.removed(mutator, key,
@@ -2423,6 +2424,7 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
       final TransientTrieMap<K, V> collection;
       K lastKey;
+      boolean canRemove;
 
       public TransientMapKeyIterator(final TransientTrieMap<K, V> collection) {
         super(collection.rootNode);
@@ -2431,12 +2433,18 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
       @Override
       public K next() {
-        return lastKey = super.next();
+        lastKey = super.next();
+        canRemove = true;
+        return lastKey;
       }
 
       @Override
       public void remove() {
         // TODO: test removal at iteration rigorously
+        if (!canRemove) {
+          throw new IllegalStateException();
+        }
+        canRemove = false;
         collection.__remove(lastKey);
       }
     }
@@ -2640,15 +2648,14 @@ public class PersistentTrieMap<K, V> implements io.usethesource.capsule.Map.Immu
 
           try {
             final K key = (K) entry.getKey();
-            final Optional<V> result =
-                rootNode.findByKey(key, key.hashCode(), 0);
+            final Object result = rootNode.findValue(key, key == null ? 0 : key.hashCode(), 0);
 
-            if (!result.isPresent()) {
+            if (result == NOT_FOUND) {
               return false;
             } else {
               final V val = (V) entry.getValue();
 
-              if (!Objects.equals(result.get(), val)) {
+              if (!Objects.equals(result, val)) {
                 return false;
               }
             }

@@ -10,6 +10,7 @@ package io.usethesource.capsule.core;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
@@ -19,20 +20,17 @@ import io.usethesource.capsule.SetMultimap;
 import io.usethesource.capsule.annotation.Experimental;
 
 /**
- * Persistent binary relation that keeps a forward and an inverse set multimap.
+ * Persistent binary relation that keeps a forward and an inverse set multimap. Keys and values can
+ * be {@code null}: a {@code null} value of the forward direction is a {@code null} key of the
+ * inverse.
  *
  * <p>A relation serializes through the nested proxy class
  * {@code PersistentBidirectionalTrieSetMultimap$SerializationProxy}. The serialized form is
  * {@link Experimental} and can change in any release. The proxy writes the format version 1 as an
  * {@code int}. Then it writes the forward direction in the form of
  * {@link PersistentTrieSetMultimap}: the number of keys, then each key with its values. The stream
- * does not hold the inverse direction. Writing throws {@link java.io.NotSerializableException}
- * for:
- * <ul>
- *   <li>a subclass of this class,
- *   <li>the transient that {@link #asTransient()} returns,
- *   <li>a relation whose forward direction holds a {@code null} value.
- * </ul>
+ * does not hold the inverse direction. Writing a subclass of this class, or the transient that
+ * {@link #asTransient()} returns, throws {@link java.io.NotSerializableException}.
  *
  * <p>Reading builds the forward direction as {@code PersistentTrieSetMultimap} reads it, with the
  * same collapse of equal keys and values. Then it builds the inverse from the forward direction,
@@ -44,7 +42,6 @@ import io.usethesource.capsule.annotation.Experimental;
  * <ul>
  *   <li>has another format version,
  *   <li>has a negative number of keys, or a key with fewer than one value,
- *   <li>has a {@code null} key or a {@code null} value,
  *   <li>names this class.
  * </ul>
  * Earlier releases wrote streams that name this class. To migrate such a stream, read it with the
@@ -124,7 +121,7 @@ public class PersistentBidirectionalTrieSetMultimap<K, V> implements
     private void writeObject(java.io.ObjectOutputStream out) throws java.io.IOException {
       out.defaultWriteObject();
       out.writeInt(FORMAT_VERSION);
-      PersistentTrieSetMultimap.writeGroups(out, relation.toSetMultimap(), "relation");
+      PersistentTrieSetMultimap.writeGroups(out, relation.toSetMultimap());
     }
 
     private void readObject(java.io.ObjectInputStream in)
@@ -300,6 +297,7 @@ public class PersistentBidirectionalTrieSetMultimap<K, V> implements
    */
   @Override
   public SetMultimap.Immutable<K, V> __insert(K key, Set.Immutable<V> values) {
+    Objects.requireNonNull(values, "values");
     return batchWireTuple(key, values, fwd::__insert, bwd::__insert);
   }
 

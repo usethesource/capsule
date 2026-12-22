@@ -13,6 +13,12 @@ import java.util.Collection;
 import java.util.Iterator;
 import java.util.Optional;
 
+/**
+ * A set with persistent and transient (single-thread builder) variants. The edit operations of
+ * {@link Immutable} return the result as a set, and those of {@link Transient} change the builder.
+ *
+ * <p>Elements can be {@code null}, with hash code 0.
+ */
 public interface Set<K> extends java.util.Set<K> {
 
   @Override
@@ -29,6 +35,13 @@ public interface Set<K> extends java.util.Set<K> {
 
   K get(Object o);
 
+  /**
+   * Returns the first element in iteration order, or an empty {@link Optional} for an empty set.
+   *
+   * @return the first element, or an empty {@code Optional}
+   * @throws NullPointerException if the first element is {@code null}, as
+   *     {@link java.util.stream.Stream#findFirst()} does
+   */
   default Optional<K> findFirst() {
     if (isEmpty()) {
       return Optional.empty();

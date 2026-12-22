@@ -8,6 +8,7 @@
 package io.usethesource.capsule.core;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -26,6 +27,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
 import org.junit.Test;
 
@@ -437,7 +439,9 @@ public class PersistentTrieMapMergeAllTest {
                         return -1;
                       })));
       assertEquals(2, calls[0]);
-      assertThrows(NullPointerException.class, () -> input.__mergeAll(rhs, (a, b) -> null));
+      final Map.Immutable<CollidableInteger, Integer> nulls = input.__mergeAll(rhs, (a, b) -> null);
+      assertEquals(snapshot.keySet(), nulls.keySet());
+      assertTrue(nulls.values().stream().allMatch(Objects::isNull));
 
       assertEquals(snapshot, rhs);
       assertEqualToReference(snapshot, input);
@@ -446,12 +450,14 @@ public class PersistentTrieMapMergeAllTest {
 
     assertThrows(NullPointerException.class, () -> input.__mergeAll(null, Integer::sum));
     assertThrows(NullPointerException.class, () -> input.__mergeAll(Collections.emptyMap(), null));
-    assertThrows(
-        NullPointerException.class,
-        () -> input.__mergeAll(Collections.singletonMap(null, 1), Integer::sum));
-    assertThrows(
-        NullPointerException.class,
-        () -> input.__mergeAll(Collections.singletonMap(key(0, 0), null), Integer::sum));
+    assertEquals(
+        Integer.valueOf(1),
+        input.__mergeAll(Collections.singletonMap(null, 1), Integer::sum).get(null));
+    final Map.Immutable<CollidableInteger, Integer> nullValue =
+        input.__mergeAll(Collections.singletonMap(key(0, 0), null), (a, b) -> b);
+    assertTrue(nullValue.containsKey(key(0, 0)));
+    assertNull(nullValue.get(key(0, 0)));
+    assertEqualToReference(snapshot, input);
   }
 
   @Test
@@ -472,7 +478,10 @@ public class PersistentTrieMapMergeAllTest {
                     (a, b) -> {
                       throw failure;
                     })));
-    assertThrows(NullPointerException.class, () -> receiver.__mergeAll(incoming, (a, b) -> null));
+    final Map.Immutable<CollidableInteger, Integer> nulls =
+        receiver.__mergeAll(incoming, (a, b) -> null);
+    assertTrue(nulls.containsKey(key(5, 5)));
+    assertNull(nulls.get(key(5, 5)));
     assertEqualToReference(expected, receiver);
     assertEquals(Integer.valueOf(55), receiver.__mergeAll(incoming, Integer::sum).get(key(5, 5)));
   }

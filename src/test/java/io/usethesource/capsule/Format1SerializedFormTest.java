@@ -39,6 +39,8 @@ public class Format1SerializedFormTest {
 
   private static final String DIRECTORY = "serialized-format-1/";
 
+  private static final Object NOTHING = null;
+
   private static final class Sample {
     final String file;
     final int bytes;
@@ -84,6 +86,7 @@ public class Format1SerializedFormTest {
     contents.put("set-collision.ser",
         PersistentTrieSet.of("Aa", "BB", "AaAa", "AaBB", "BBAa", "BBBB", "x", "y", "z"));
     contents.put("set-enum.ser", PersistentTrieSet.of((Object[]) DayOfWeek.values()));
+    contents.put("set-null.ser", PersistentTrieSet.of(NOTHING, 0, ""));
 
     contents.put("map-empty.ser", PersistentTrieMap.of());
     contents.put("map-1.ser", PersistentTrieMap.of(1, "one"));
@@ -101,6 +104,8 @@ public class Format1SerializedFormTest {
     contents.put("map-enum.ser", dayNumbers.freeze());
     contents.put("map-of-sets.ser", PersistentTrieMap.of(1, PersistentTrieSet.of(1), 2,
         PersistentTrieSet.of(1, 2), 3, AbstractSpecialisedImmutableSet.setOf(1, 2, 3)));
+    contents.put("map-null.ser",
+        PersistentTrieMap.of(NOTHING, "null key").__put(0, NOTHING).__put(1, "one"));
 
     contents.put("multimap-empty.ser", PersistentTrieSetMultimap.of());
     contents.put("multimap-1.ser", multimap(1, "a"));
@@ -119,6 +124,7 @@ public class Format1SerializedFormTest {
       signedDays.__insert(day, -day.getValue());
     }
     contents.put("multimap-enum.ser", signedDays.freeze());
+    contents.put("multimap-null.ser", multimap(NOTHING, "a", 1, NOTHING, 2, NOTHING, 2, "b"));
 
     contents.put("relation-empty.ser", PersistentBidirectionalTrieSetMultimap.of());
     contents.put("relation-3.ser", relation(1, "a", 1, "b", 2, "a"));
@@ -129,6 +135,7 @@ public class Format1SerializedFormTest {
       dayMonths.__insert(day, Month.of(day.getValue() + 5));
     }
     contents.put("relation-enum.ser", dayMonths.freeze());
+    contents.put("relation-null.ser", relation(NOTHING, "a", 1, NOTHING, NOTHING, NOTHING));
 
     contents.put("specialised-set-0.ser", AbstractSpecialisedImmutableSet.setOf());
     contents.put("specialised-set-1.ser", AbstractSpecialisedImmutableSet.setOf(1));

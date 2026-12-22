@@ -121,6 +121,13 @@ final class TrieSetAlgebra<K> {
       return combineMemberByMember(base, other, op);
     }
 
+    // In merge, a null key means that the slot holds no member.
+    final boolean baseHasNull = base.contains(null);
+    final boolean otherHasNull = other.contains(null);
+    if (baseHasNull || otherHasNull) {
+      return combineWithNull(base, other, op, baseHasNull, otherHasNull);
+    }
+
     final TrieSetAlgebra<K> state = new TrieSetAlgebra<>(op, base);
     final CompactSetNode<K> root = state.merge(left, right, 0);
 
@@ -134,6 +141,35 @@ final class TrieSetAlgebra<K> {
       return other;
     }
     return new PersistentTrieSet<>(root, state.hash, state.size);
+  }
+
+  private static <K> Set.Immutable<K> combineWithNull(
+      final PersistentTrieSet<K> base,
+      final PersistentTrieSet<K> other,
+      final Op op,
+      final boolean baseHasNull,
+      final boolean otherHasNull) {
+    final boolean resultHasNull;
+    switch (op) {
+      case UNION:
+        resultHasNull = true;
+        break;
+      case INTERSECT:
+        resultHasNull = baseHasNull && otherHasNull;
+        break;
+      default:
+        resultHasNull = baseHasNull && !otherHasNull;
+    }
+    final Set.Immutable<K> withoutNull = combine(withoutNull(base), withoutNull(other), op);
+    final Set.Immutable<K> result = resultHasNull ? withoutNull.__insert(null) : withoutNull;
+    if (result.size() == base.size()) {
+      return base;
+    }
+    return result.isEmpty() ? PersistentTrieSet.of() : result;
+  }
+
+  private static <K> PersistentTrieSet<K> withoutNull(final PersistentTrieSet<K> set) {
+    return (PersistentTrieSet<K>) set.__remove(null);
   }
 
   private static <K> Set.Immutable<K> joinDisjointRoots(

@@ -24,7 +24,6 @@ import io.usethesource.capsule.SerializationElements.NamedElement;
 import io.usethesource.capsule.SerializationStreams.ProxyStream;
 import io.usethesource.capsule.Set;
 import io.usethesource.capsule.SetMultimap;
-import io.usethesource.capsule.util.collection.AbstractSpecialisedImmutableSet;
 import java.io.InvalidObjectException;
 import java.io.NotSerializableException;
 import java.io.ObjectStreamClass;
@@ -231,15 +230,18 @@ public class PersistentBidirectionalTrieSetMultimapSerializationTest {
   }
 
   @Test
-  public void streamWithNullsIsRejected() {
+  public void streamWithNullsReadsBack() throws Exception {
+    final Object nothing = null;
     final byte[] nullKey = proxyStream(PROXY).ints(1, 1).strings((String) null).ints(1)
         .strings("x").end();
-    assertEquals("Null key in serialized relation",
-        assertThrows(InvalidObjectException.class, () -> deserialize(nullKey)).getMessage());
+    final BinaryRelation.Immutable<Object, Object> withNullKey = deserialize(nullKey);
+    assertEquals(BinaryRelation.Immutable.of(nothing, "x"), withNullKey);
+    assertTrue("x -> null in the inverse", withNullKey.inverse().containsEntry("x", nothing));
     final byte[] nullValue = proxyStream(PROXY).ints(1, 1).strings("a").ints(1)
         .strings((String) null).end();
-    assertEquals("Null value in serialized relation",
-        assertThrows(InvalidObjectException.class, () -> deserialize(nullValue)).getMessage());
+    final BinaryRelation.Immutable<Object, Object> withNullValue = deserialize(nullValue);
+    assertEquals(BinaryRelation.Immutable.of("a", nothing), withNullValue);
+    assertTrue("null -> a in the inverse", withNullValue.inverse().containsEntry(nothing, "a"));
   }
 
   @Test
@@ -261,14 +263,15 @@ public class PersistentBidirectionalTrieSetMultimapSerializationTest {
   }
 
   @Test
-  public void relationWithANullValueIsNotSerializable() {
-    final SetMultimap.Immutable<Object, Object> forward =
-        PersistentTrieSetMultimap.of().__put(1, AbstractSpecialisedImmutableSet.setOf(2, null));
+  public void relationWithNullKeysAndValuesRoundTrips() throws Exception {
+    final Object nothing = null;
     final BinaryRelation.Immutable<Object, Object> relation =
-        new PersistentBidirectionalTrieSetMultimap<>(forward, PersistentTrieSetMultimap.of());
-    final NotSerializableException e =
-        assertThrows(NotSerializableException.class, () -> serialize(relation));
-    assertEquals("Null value in relation", e.getMessage());
+        BinaryRelation.Immutable.of(1, 2, 1, nothing, nothing, 3);
+    final BinaryRelation.Immutable<Object, Object> copy = deserialize(serialize(relation));
+    assertEquals(relation, copy);
+    assertEquals("inverse", relation.inverse(), copy.inverse());
+    assertTrue("null -> 1 in the inverse", copy.inverse().containsEntry(nothing, 1));
+    assertTrue("3 -> null in the inverse", copy.inverse().containsEntry(3, nothing));
   }
 
   @Test

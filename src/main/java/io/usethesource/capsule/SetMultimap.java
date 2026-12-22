@@ -10,6 +10,7 @@ package io.usethesource.capsule;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.function.BiFunction;
@@ -19,6 +20,19 @@ import java.util.stream.StreamSupport;
 import io.usethesource.capsule.annotation.Experimental;
 import io.usethesource.capsule.core.PersistentTrieSetMultimap;
 
+/**
+ * A multimap from keys to sets of values, with persistent and transient (single-thread builder)
+ * variants. The edit operations of {@link Immutable} return the result as a multimap, and those of
+ * {@link Transient} change the builder.
+ *
+ * <p>Keys and values can be {@code null}, with hash code 0. If {@code Set.Immutable<V>} is a
+ * subtype of {@code V}, as with {@code V = Object}, a literal {@code null} value selects an
+ * overload that takes a set of values. An example is {@code __insert(K, Set.Immutable)}, which
+ * throws {@link NullPointerException}. Cast the literal to the value type, for example as
+ * {@code (Object) null}. In the same way, if {@code Set.Immutable<K>} is a subtype of {@code K}, a
+ * literal {@code null} key selects {@code __insert(Set.Immutable, V)} of {@link Immutable}. Cast
+ * that literal to the key type.
+ */
 @Experimental
 public interface SetMultimap<K, V> {
 
@@ -116,12 +130,14 @@ public interface SetMultimap<K, V> {
     SetMultimap.Immutable<K, V> __insert(final K key, final V value);
 
     default SetMultimap.Immutable<K, V> __insert(final K key, final Set.Immutable<V> values) {
+      Objects.requireNonNull(values, "values");
       final SetMultimap.Transient<K, V> builder = this.asTransient();
       values.forEach(value -> builder.__insert(key, value));
       return builder.freeze();
     }
 
     default SetMultimap.Immutable<K, V> __insert(final Set.Immutable<K> keys, final V value) {
+      Objects.requireNonNull(keys, "keys");
       final SetMultimap.Transient<K, V> tmp = this.asTransient();
       keys.forEach(key -> tmp.__insert(key, value));
       return tmp.freeze();
@@ -190,6 +206,7 @@ public interface SetMultimap<K, V> {
     }
 
     default boolean __put(final K key, final Set.Immutable<V> values) {
+      Objects.requireNonNull(values, "values");
       final Set.Immutable<V> oldValues = this.get(key);
 
       if (values.equals(oldValues)) {
@@ -205,6 +222,7 @@ public interface SetMultimap<K, V> {
     boolean __insert(final K key, final V value);
 
     default boolean __insert(final K key, final Set.Immutable<V> values) {
+      Objects.requireNonNull(values, "values");
       final Set.Immutable<V> oldValues = this.get(key);
 
       if (values.equals(oldValues)) {

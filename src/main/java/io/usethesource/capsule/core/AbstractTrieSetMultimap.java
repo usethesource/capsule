@@ -92,7 +92,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
       final K key = entry.getKey();
       final V val = entry.getValue();
 
-      hash += key.hashCode() ^ val.hashCode();
+      hash += (key == null ? 0 : key.hashCode()) ^ (val == null ? 0 : val.hashCode());
     }
 
     return hash;
@@ -121,7 +121,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
 
     while (it.hasNext()) {
       final K key = it.next();
-      hash += key.hashCode();
+      hash += key == null ? 0 : key.hashCode();
     }
 
     return hash;
@@ -151,7 +151,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
       final K key = entry.getKey();
       final V val = entry.getValue();
 
-      hash += key.hashCode() ^ val.hashCode();
+      hash += (key == null ? 0 : key.hashCode()) ^ (val == null ? 0 : val.hashCode());
       size += 1;
     }
 
@@ -166,7 +166,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
     while (iterator.hasNext()) {
       final K key = iterator.next();
 
-      hash += key.hashCode();
+      hash += key == null ? 0 : key.hashCode();
       size += 1;
     }
 
@@ -200,7 +200,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
   public final boolean containsKey(final Object o) {
     try {
       final K key = (K) o;
-      return getRootNode().containsKey(key, key.hashCode(), 0);
+      return getRootNode().containsKey(key, (key == null ? 0 : key.hashCode()), 0);
     } catch (ClassCastException unused) {
       return false;
     }
@@ -221,7 +221,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
     try {
       final K key = (K) o0;
       final V val = (V) o1;
-      return getRootNode().containsTuple(key, val, key.hashCode(), 0);
+      return getRootNode().containsTuple(key, val, (key == null ? 0 : key.hashCode()), 0);
     } catch (ClassCastException unused) {
       return false;
     }
@@ -232,7 +232,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
     try {
       final K key = (K) o;
       final Optional<C> values =
-          getRootNode().findByKey(key, key.hashCode(), 0);
+          getRootNode().findByKey(key, (key == null ? 0 : key.hashCode()), 0);
 
       if (values.isPresent()) {
         return internalFormatToCollection(values.get());
@@ -473,7 +473,7 @@ public abstract class AbstractTrieSetMultimap<K, V, C extends Iterable<V>, R ext
           final V value = (V) entry.getValue();
 
           boolean containsTuple =
-              getRootNode().containsTuple(key, value, key.hashCode(), 0);
+              getRootNode().containsTuple(key, value, (key == null ? 0 : key.hashCode()), 0);
 
           if (!containsTuple) {
             return false;

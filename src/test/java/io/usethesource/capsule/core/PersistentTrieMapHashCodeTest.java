@@ -42,6 +42,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
@@ -778,29 +779,38 @@ public class PersistentTrieMapHashCodeTest {
   }
 
   @Test
-  public void nullKeysAndValuesAreRejectedBeforeTheMapChanges() {
-    final Map.Immutable<Object, Object> map = byPut(0, SIZE, i -> i, empty());
-    assertThrows(NullPointerException.class, () -> map.__put(5, null));
-    assertThrows(NullPointerException.class, () -> map.__put(SIZE, null));
-    assertThrows(NullPointerException.class, () -> map.__put(null, 1));
-    assertThrows(NullPointerException.class, () -> map.__remove(null));
+  public void nullKeysAndValuesHashToZeroAndKeepTheMapCaching() {
+    final java.util.Map<Object, Object> expected = new HashMap<>();
+    Map.Immutable<Object, Object> map = byPut(0, SIZE, i -> i, empty());
     final Map.Transient<Object, Object> builder = PersistentTrieMap.transientOf();
     for (int i = 0; i < SIZE; i++) {
       builder.__put(i, i);
+      expected.put(i, i);
     }
-    final java.util.Map<Object, Object> expected = new HashMap<>(builder);
-    assertThrows(NullPointerException.class, () -> builder.__put(5, null));
-    assertThrows(NullPointerException.class, () -> builder.__put(SIZE, null));
-    assertThrows(NullPointerException.class, () -> builder.__put(null, 1));
-    assertThrows(NullPointerException.class, () -> builder.__remove(null));
-    assertEquals(expected, new HashMap<>(builder));
-    assertEquals(5, builder.get(5));
-    assertFalse(builder.containsKey(SIZE));
-    assertEquals(SIZE, builder.size());
-    assertEquals(expected.hashCode(), builder.hashCode());
+    final Object[][] edits = {{5, null}, {SIZE, null}, {null, 1}, {null, null}, {0, null}};
+    for (Object[] edit : edits) {
+      final String name = "put " + edit[0] + "=" + edit[1];
+      expected.put(edit[0], edit[1]);
+      map = map.__put(edit[0], edit[1]);
+      builder.__put(edit[0], edit[1]);
+      for (java.util.Map<Object, Object> actual : List.of(map, builder)) {
+        assertEquals(name, expected, actual);
+        assertEquals(name + " hashCode", expected.hashCode(), actual.hashCode());
+        assertTrue(name + " caches", caches(actual));
+        assertTrue(name + " containsKey", actual.containsKey(edit[0]));
+        assertEquals(name + " get", edit[1], actual.get(edit[0]));
+      }
+    }
+    expected.remove(null);
+    map = map.__remove(null);
+    builder.__remove(null);
     final Map.Immutable<Object, Object> frozen = builder.freeze();
-    assertEquals(expected, frozen);
-    assertEquals(expectedHashCode(frozen), frozen.hashCode());
+    for (java.util.Map<Object, Object> actual : List.of(map, frozen)) {
+      assertEquals("remove null", expected, actual);
+      assertFalse("remove null, containsKey", actual.containsKey(null));
+      assertEquals("remove null, hashCode", expected.hashCode(), actual.hashCode());
+      assertTrue("remove null, caches", caches(actual));
+    }
   }
 
   private static final class TraceState {
@@ -822,11 +832,17 @@ public class PersistentTrieMapHashCodeTest {
     }
 
     Object key() {
+      if (random.nextInt(40) == 0) {
+        return null;
+      }
       final int value = random.nextInt(collide ? 120 : 600);
       return new CollidableInteger(value, collide && value >= 40 ? value % 8 : value * 31);
     }
 
     Object value() {
+      if (random.nextInt(15) == 0) {
+        return null;
+      }
       final int id = next++;
       final int kind = random.nextInt(onlyStable ? 5 : 10);
       switch (kind) {
@@ -882,7 +898,7 @@ public class PersistentTrieMapHashCodeTest {
       }
       final java.util.Set<Integer> hashes = new HashSet<>();
       for (Object key : oracle.keySet()) {
-        if (!hashes.add(key.hashCode())) {
+        if (!hashes.add(Objects.hashCode(key))) {
           collidingChecks++;
           break;
         }
@@ -1014,8 +1030,7 @@ public class PersistentTrieMapHashCodeTest {
   }
 
   private static int rootSlot(Object key) {
-    return PersistentTrieMap.CompactMapNode.mask(
-            key.hashCode(), 0);
+    return PersistentTrieMap.CompactMapNode.mask(Objects.hashCode(key), 0);
   }
 
   private static Map.Immutable<Object, Object> inOtherRootSlots(TraceState state,
@@ -1086,16 +1101,21 @@ public class PersistentTrieMapHashCodeTest {
         } else if (operation == 2) {
           resolver = (existing, value) -> value;
         } else {
-          resolver = (existing, value) -> resolved
-                  .computeIfAbsent(existing, unused -> new IdentityHashMap<>())
-                  .computeIfAbsent(value, unused -> state.value());
+          resolver = (existing, value) -> {
+            final IdentityHashMap<Object, Object> byValue =
+                    resolved.computeIfAbsent(existing, unused -> new IdentityHashMap<>());
+            if (!byValue.containsKey(value)) {
+              byValue.put(value, state.value());
+            }
+            return byValue.get(value);
+          };
         }
 
         final java.util.Map<Object, Object> oracle = new HashMap<>(receiverOracle);
         for (java.util.Map.Entry<Object, Object> entry : incomingOracle.entrySet()) {
-          final Object existing = oracle.get(entry.getKey());
-          oracle.put(entry.getKey(), operation == 0 || existing == null ? entry.getValue()
-                  : resolver.apply(existing, entry.getValue()));
+          final boolean common = oracle.containsKey(entry.getKey());
+          oracle.put(entry.getKey(), operation == 0 || !common ? entry.getValue()
+                  : resolver.apply(oracle.get(entry.getKey()), entry.getValue()));
         }
 
         final long hashCodesBefore = state.directMutables.hashCodes;

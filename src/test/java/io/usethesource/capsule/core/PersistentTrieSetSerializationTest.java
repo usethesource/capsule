@@ -252,11 +252,9 @@ public class PersistentTrieSetSerializationTest {
   }
 
   @Test
-  public void streamWithANullElementIsRejected() {
+  public void streamWithANullElementReadsBack() throws Exception {
     final byte[] form = proxyStream(PROXY).ints(1, 2).strings("a", null).end();
-    final InvalidObjectException e =
-        assertThrows(InvalidObjectException.class, () -> deserialize(form));
-    assertEquals("Null element in serialized set", e.getMessage());
+    assertEquals(PersistentTrieSet.of("a", null), deserialize(form));
   }
 
   @Test

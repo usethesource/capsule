@@ -27,14 +27,12 @@ import io.usethesource.capsule.util.iterator.SupplierIterator;
  *
  * <p>Reading builds the set with the {@code setOf} method that has one parameter per element.
  * Equal elements in the stream, for example mutable elements that became equal, collapse to the
- * first of them. The set then reads back at the smaller size. Reading accepts a {@code null}
- * element only as the last element, as the {@code setOf} methods do. The empty set reads back as
- * the instance that {@link #setOf()} returns. Reading throws
+ * first of them. The set then reads back at the smaller size. Elements can be {@code null}. The
+ * empty set reads back as the instance that {@link #setOf()} returns. Reading throws
  * {@link java.io.InvalidObjectException} for a stream that:
  * <ul>
  *   <li>has another format version,
  *   <li>has a size below 0 or above 5,
- *   <li>has a {@code null} element before the last element,
  *   <li>names one of these classes.
  * </ul>
  * Earlier releases wrote streams that name these classes. To migrate such a stream, read it with
@@ -123,12 +121,6 @@ public abstract class AbstractSpecialisedImmutableSet<K> extends AbstractImmutab
       for (int i = 0; i < size; i++) {
         keys[i] = in.readObject();
       }
-      for (int i = 0; i < size - 1; i++) {
-        if (keys[i] == null) {
-          throw new java.io.InvalidObjectException(
-              "Null element before the last element in serialized set");
-        }
-      }
       int distinct = 0;
       for (int i = 0; i < size; i++) {
         if (indexOf(keys, distinct, keys[i]) < 0) {
@@ -140,7 +132,7 @@ public abstract class AbstractSpecialisedImmutableSet<K> extends AbstractImmutab
 
     private static int indexOf(Object[] keys, int length, Object key) {
       for (int i = 0; i < length; i++) {
-        if (keys[i].equals(key)) {
+        if ((keys[i] == null ? key == null : keys[i].equals(key))) {
           return i;
         }
       }
@@ -401,7 +393,7 @@ class Set1<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public boolean contains(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
     } else {
       return false;
@@ -410,7 +402,7 @@ class Set1<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public K get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return key1;
     } else {
       return null;
@@ -469,7 +461,7 @@ class Set1<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __insert(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key);
     } else {
       return setOf(key1, key);
@@ -478,7 +470,7 @@ class Set1<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf();
     } else {
       return this;
@@ -511,7 +503,7 @@ class Set2<K> extends AbstractSpecialisedImmutableSet<K> {
   private final K key2;
 
   Set2(final K key1, final K key2) {
-    if (key1.equals(key2)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))) {
       throw new IllegalArgumentException("Duplicate elements are not allowed in specialised set.");
     }
 
@@ -522,9 +514,9 @@ class Set2<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public boolean contains(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
     } else {
       return false;
@@ -533,9 +525,9 @@ class Set2<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public K get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return key1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return key2;
     } else {
       return null;
@@ -598,9 +590,9 @@ class Set2<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __insert(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key, key2);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1, key);
     } else {
       return setOf(key1, key2, key);
@@ -609,9 +601,9 @@ class Set2<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key2);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1);
     } else {
       return this;
@@ -645,7 +637,9 @@ class Set3<K> extends AbstractSpecialisedImmutableSet<K> {
   private final K key3;
 
   Set3(final K key1, final K key2, final K key3) {
-    if (key1.equals(key2) || key1.equals(key3) || key2.equals(key3)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))
+        || (key1 == null ? key3 == null : key1.equals(key3))
+        || (key2 == null ? key3 == null : key2.equals(key3))) {
       throw new IllegalArgumentException("Duplicate elements are not allowed in specialised set.");
     }
 
@@ -658,11 +652,11 @@ class Set3<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public boolean contains(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return true;
     } else {
       return false;
@@ -671,11 +665,11 @@ class Set3<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public K get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return key1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return key2;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return key3;
     } else {
       return null;
@@ -742,11 +736,11 @@ class Set3<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __insert(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key, key2, key3);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1, key, key3);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return setOf(key1, key2, key);
     } else {
       return setOf(key1, key2, key3, key);
@@ -755,11 +749,11 @@ class Set3<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key2, key3);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1, key3);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return setOf(key1, key2);
     } else {
       return this;
@@ -794,8 +788,12 @@ class Set4<K> extends AbstractSpecialisedImmutableSet<K> {
   private final K key4;
 
   Set4(final K key1, final K key2, final K key3, final K key4) {
-    if (key1.equals(key2) || key1.equals(key3) || key1.equals(key4) || key2.equals(key3)
-        || key2.equals(key4) || key3.equals(key4)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))
+        || (key1 == null ? key3 == null : key1.equals(key3))
+        || (key1 == null ? key4 == null : key1.equals(key4))
+        || (key2 == null ? key3 == null : key2.equals(key3))
+        || (key2 == null ? key4 == null : key2.equals(key4))
+        || (key3 == null ? key4 == null : key3.equals(key4))) {
       throw new IllegalArgumentException("Duplicate elements are not allowed in specialised set.");
     }
 
@@ -810,13 +808,13 @@ class Set4<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public boolean contains(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return true;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return true;
     } else {
       return false;
@@ -825,13 +823,13 @@ class Set4<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public K get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return key1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return key2;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return key3;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return key4;
     } else {
       return null;
@@ -902,13 +900,13 @@ class Set4<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __insert(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key, key2, key3, key4);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1, key, key3, key4);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return setOf(key1, key2, key, key4);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return setOf(key1, key2, key3, key);
     } else {
       return setOf(key1, key2, key3, key4, key);
@@ -917,13 +915,13 @@ class Set4<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key2, key3, key4);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1, key3, key4);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return setOf(key1, key2, key4);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return setOf(key1, key2, key3);
     } else {
       return this;
@@ -960,9 +958,16 @@ class Set5<K> extends AbstractSpecialisedImmutableSet<K> {
   private final K key5;
 
   Set5(final K key1, final K key2, final K key3, final K key4, final K key5) {
-    if (key1.equals(key2) || key1.equals(key3) || key1.equals(key4) || key1.equals(key5)
-        || key2.equals(key3) || key2.equals(key4) || key2.equals(key5) || key3.equals(key4)
-        || key3.equals(key5) || key4.equals(key5)) {
+    if ((key1 == null ? key2 == null : key1.equals(key2))
+        || (key1 == null ? key3 == null : key1.equals(key3))
+        || (key1 == null ? key4 == null : key1.equals(key4))
+        || (key1 == null ? key5 == null : key1.equals(key5))
+        || (key2 == null ? key3 == null : key2.equals(key3))
+        || (key2 == null ? key4 == null : key2.equals(key4))
+        || (key2 == null ? key5 == null : key2.equals(key5))
+        || (key3 == null ? key4 == null : key3.equals(key4))
+        || (key3 == null ? key5 == null : key3.equals(key5))
+        || (key4 == null ? key5 == null : key4.equals(key5))) {
       throw new IllegalArgumentException("Duplicate elements are not allowed in specialised set.");
     }
 
@@ -979,15 +984,15 @@ class Set5<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public boolean contains(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return true;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return true;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return true;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return true;
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return true;
     } else {
       return false;
@@ -996,15 +1001,15 @@ class Set5<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public K get(Object key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return key1;
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return key2;
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return key3;
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return key4;
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return key5;
     } else {
       return null;
@@ -1079,15 +1084,15 @@ class Set5<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __insert(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key, key2, key3, key4, key5);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1, key, key3, key4, key5);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return setOf(key1, key2, key, key4, key5);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return setOf(key1, key2, key3, key, key5);
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return setOf(key1, key2, key3, key4, key);
     } else {
       return setOf(key1, key2, key3, key4, key5, key);
@@ -1096,15 +1101,15 @@ class Set5<K> extends AbstractSpecialisedImmutableSet<K> {
 
   @Override
   public io.usethesource.capsule.Set.Immutable<K> __remove(K key) {
-    if (key.equals(key1)) {
+    if ((key == null ? key1 == null : key.equals(key1))) {
       return setOf(key2, key3, key4, key5);
-    } else if (key.equals(key2)) {
+    } else if ((key == null ? key2 == null : key.equals(key2))) {
       return setOf(key1, key3, key4, key5);
-    } else if (key.equals(key3)) {
+    } else if ((key == null ? key3 == null : key.equals(key3))) {
       return setOf(key1, key2, key4, key5);
-    } else if (key.equals(key4)) {
+    } else if ((key == null ? key4 == null : key.equals(key4))) {
       return setOf(key1, key2, key3, key5);
-    } else if (key.equals(key5)) {
+    } else if ((key == null ? key5 == null : key.equals(key5))) {
       return setOf(key1, key2, key3, key4);
     } else {
       return this;

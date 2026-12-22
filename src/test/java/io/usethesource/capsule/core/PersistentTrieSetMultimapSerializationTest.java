@@ -290,26 +290,25 @@ public class PersistentTrieSetMultimapSerializationTest {
   }
 
   @Test
-  public void streamWithANullKeyIsRejected() {
+  public void streamWithANullKeyReadsBack() throws Exception {
     final byte[] form = proxyStream(PROXY).ints(1, 1).strings((String) null).ints(1).strings("x")
         .end();
-    final InvalidObjectException e =
-        assertThrows(InvalidObjectException.class, () -> deserialize(form));
-    assertEquals("Null key in serialized multimap", e.getMessage());
+    final Object nothing = null;
+    assertEquals(PersistentTrieSetMultimap.of().__insert(nothing, "x"), deserialize(form));
   }
 
   @Test
-  public void streamWithANullValueIsRejected() {
+  public void streamWithANullValueReadsBack() throws Exception {
+    final Object nothing = null;
     final byte[] single = proxyStream(PROXY).ints(1, 1).strings("a").ints(1)
         .strings((String) null).end();
-    final InvalidObjectException singleException =
-        assertThrows("single value", InvalidObjectException.class, () -> deserialize(single));
-    assertEquals("Null value in serialized multimap", singleException.getMessage());
+    assertEquals("single value", PersistentTrieSetMultimap.of().__insert("a", nothing),
+        deserialize(single));
     final byte[] form = proxyStream(PROXY).ints(1, 1).strings("a").ints(2).strings("x", null)
         .end();
-    final InvalidObjectException e =
-        assertThrows("one of two values", InvalidObjectException.class, () -> deserialize(form));
-    assertEquals("Null value in serialized multimap", e.getMessage());
+    assertEquals("one of two values",
+        PersistentTrieSetMultimap.of().__insert("a", "x").__insert("a", nothing),
+        deserialize(form));
   }
 
   @Test
@@ -423,13 +422,17 @@ public class PersistentTrieSetMultimapSerializationTest {
   }
 
   @Test
-  public void multimapWithANullValueIsNotSerializable() {
-    final SetMultimap.Immutable<Object, Object> multimap =
-        PersistentTrieSetMultimap.of().__put(1, AbstractSpecialisedImmutableSet.setOf(2, null));
-    assertEquals("size of the multimap", 2, multimap.size());
-    final NotSerializableException e =
-        assertThrows(NotSerializableException.class, () -> serialize(multimap));
-    assertEquals("Null value in multimap", e.getMessage());
+  public void multimapWithNullKeysAndValuesRoundTrips() throws Exception {
+    final Object nothing = null;
+    final SetMultimap.Immutable<Object, Object> multimap = PersistentTrieSetMultimap.of()
+        .__insert(1, 2).__insert(1, nothing).__insert(nothing, "x").__insert(3, nothing);
+    assertEquals("size of the multimap", 4, multimap.size());
+    final SetMultimap.Immutable<Object, Object> copy = deserialize(serialize(multimap));
+    assertEquals(multimap, copy);
+    assertEquals("hash code", multimap.hashCode(), copy.hashCode());
+    assertTrue("1 -> null", copy.containsEntry(1, nothing));
+    assertTrue("null -> x", copy.containsEntry(nothing, "x"));
+    assertTrue("3 -> null", copy.containsEntry(3, nothing));
   }
 
   @Test

@@ -314,31 +314,28 @@ public class SpecialisedImmutableCollectionSerializationTest {
   }
 
   @Test
-  public void streamWithANullBeforeTheLastElementIsRejected() {
-    for (int size = 2; size <= 5; size++) {
-      for (int position = 0; position < size - 1; position++) {
+  public void streamWithANullAtAnyPositionReadsBack() throws Exception {
+    for (int size = 1; size <= 5; size++) {
+      for (int position = 0; position < size; position++) {
         final String[] keys = new String[size];
+        final java.util.Map<String, String> expectedMap = new java.util.HashMap<>();
         for (int i = 0; i < size; i++) {
           keys[i] = i == position ? null : "k" + i;
+          expectedMap.put(keys[i], "v" + i);
         }
         final String name = "size " + size + ", " + Arrays.toString(keys);
         final byte[] setForm = proxyStream(SET_PROXY).ints(1, size).strings(keys).end();
-        assertEquals(name, "Null element before the last element in serialized set",
-            assertThrows(name, InvalidObjectException.class, () -> deserialize(setForm))
-                .getMessage());
+        assertEquals(name, new java.util.HashSet<>(Arrays.asList(keys)), deserialize(setForm));
         final ProxyStream mapForm = proxyStream(MAP_PROXY).ints(1, size);
-        for (String key : keys) {
-          mapForm.strings(key, "v");
+        for (int i = 0; i < size; i++) {
+          mapForm.strings(keys[i], "v" + i);
         }
         final byte[] mapBytes = mapForm.end();
-        assertEquals(name, "Null key before the last key in serialized map",
-            assertThrows(name, InvalidObjectException.class, () -> deserialize(mapBytes))
-                .getMessage());
+        assertEquals(name, expectedMap, deserialize(mapBytes));
       }
     }
     final byte[] twoNulls = proxyStream(SET_PROXY).ints(1, 2).strings(null, null).end();
-    assertEquals("Null element before the last element in serialized set",
-        assertThrows(InvalidObjectException.class, () -> deserialize(twoNulls)).getMessage());
+    assertEquals(new java.util.HashSet<>(Arrays.asList((String) null)), deserialize(twoNulls));
   }
 
   @Test
