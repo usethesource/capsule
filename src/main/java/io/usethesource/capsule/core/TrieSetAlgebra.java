@@ -25,10 +25,18 @@ import java.util.Objects;
  * tries in lockstep. The traversal can keep or drop a shared subtree without inspecting its
  * members.
  *
- * <p>The base operand supplies the members common to both sets. Union and intersection adjust
- * its size and hash code for the members added or removed. Subtraction counts the survivors so
- * that it can skip shared subtrees. A subtree present in only one operand needs a visit only
- * when its members contribute to the count.
+ * <p>The base operand supplies the members common to both sets. The traversal counts the members
+ * that only the smaller operand holds. It keeps or drops a subtree that only the larger operand
+ * holds without inspecting its members. The members that only the larger operand holds are at
+ * least as many, because the two numbers differ by the difference in size. The size and hash
+ * code of the result follow from the counted members:
+ * <ul>
+ *   <li>a union adds them to the size and hash code of the larger operand;
+ *   <li>an intersection subtracts them from the size and hash code of the smaller operand;
+ *   <li>a subtraction takes them as the survivors if the base is not larger than the other
+ *       operand. Otherwise, it subtracts the size and hash code of the other operand from those
+ *       of the base, and then adds them.
+ * </ul>
  */
 final class TrieSetAlgebra<K> {
 
@@ -39,30 +47,48 @@ final class TrieSetAlgebra<K> {
   }
 
   private final Op op;
+  private final boolean fromOther;
   private final boolean countSurvivors;
-  // The sign for members that only the left operand holds. A union uses 0, because its base
-  // already counts them. An intersection uses -1, because it removes them. A subtraction uses +1,
-  // because it counts the remaining members.
+  // The signs for a member that only the left or only the right operand holds. A member that
+  // only the smaller operand holds counts with +1 or -1. A member that only the larger operand
+  // holds counts with 0.
   private final int leftOnlySign;
+  private final int rightOnlySign;
   private int size;
   private int hash;
 
-  private TrieSetAlgebra(final Op op, final PersistentTrieSet<K> base) {
+  private TrieSetAlgebra(
+      final Op op,
+      final PersistentTrieSet<K> base,
+      final PersistentTrieSet<K> other,
+      final boolean fromOther) {
     this.op = op;
-    this.countSurvivors = op == Op.SUBTRACT;
+    this.fromOther = fromOther;
+    this.countSurvivors = op == Op.SUBTRACT && !fromOther;
 
     switch (op) {
       case UNION:
-        this.leftOnlySign = 0;
+        this.leftOnlySign = fromOther ? 1 : 0;
+        this.rightOnlySign = fromOther ? 0 : 1;
         break;
       case INTERSECT:
-        this.leftOnlySign = -1;
+        this.leftOnlySign = fromOther ? 0 : -1;
+        this.rightOnlySign = fromOther ? -1 : 0;
         break;
       default:
-        this.leftOnlySign = 1;
+        this.leftOnlySign = fromOther ? 0 : 1;
+        this.rightOnlySign = fromOther ? 1 : 0;
     }
 
-    if (!countSurvivors) {
+    if (fromOther) {
+      if (op == Op.SUBTRACT) {
+        this.size = base.size() - other.size();
+        this.hash = base.hashCode() - other.hashCode();
+      } else {
+        this.size = other.size();
+        this.hash = other.hashCode();
+      }
+    } else if (!countSurvivors) {
       this.size = base.size();
       this.hash = base.hashCode();
     }
@@ -104,8 +130,6 @@ final class TrieSetAlgebra<K> {
 
     // For few members, following one path per member can cost less than scanning the slots of
     // each visited node. Union and subtraction iterate over other, intersection over base.
-    // Subtraction has the highest threshold because the traversal also counts the survivors
-    // in subtrees held only by base.
     final boolean fewMembers;
     switch (op) {
       case UNION:
@@ -128,7 +152,9 @@ final class TrieSetAlgebra<K> {
       return combineWithNull(base, other, op, baseHasNull, otherHasNull);
     }
 
-    final TrieSetAlgebra<K> state = new TrieSetAlgebra<>(op, base);
+    final boolean fromOther =
+        op == Op.UNION ? base.size() < other.size() : other.size() < base.size();
+    final TrieSetAlgebra<K> state = new TrieSetAlgebra<>(op, base, other, fromOther);
     final CompactSetNode<K> root = state.merge(left, right, 0);
 
     if (state.size == base.size()) {
@@ -209,9 +235,25 @@ final class TrieSetAlgebra<K> {
     return editor.isEmpty() ? PersistentTrieSet.of() : editor.freeze();
   }
 
+  private void countMismatch(final K leftKey, final K rightKey) {
+    if (leftOnlySign != 0) {
+      countKey(leftKey, leftOnlySign);
+    }
+    if (rightOnlySign != 0) {
+      countKey(rightKey, rightOnlySign);
+    }
+  }
+
   private void countKey(final K key, final int sign) {
     size += sign;
     hash += sign * key.hashCode();
+  }
+
+  private void countKeys(final K member, final int count, final int sign) {
+    if (count != 0) {
+      size += sign * count;
+      hash += sign * count * member.hashCode();
+    }
   }
 
   private void countTree(final CompactSetNode<K> node, final int sign) {
@@ -234,9 +276,11 @@ final class TrieSetAlgebra<K> {
 
     final int leftBits = left.dataMap() | left.nodeMap();
     final int rightBits = right.dataMap() | right.nodeMap();
-    // Only a union can hold a slot that the left node lacks.
-    final int bits = op == Op.UNION ? leftBits | rightBits : leftBits;
-    final int capacity = Integer.bitCount(bits);
+    // A slot that only the right node holds enters only a union result. If the other operand is
+    // the smaller one, an intersection or a subtraction visits such a slot too, to count its
+    // members.
+    final int bits = op == Op.UNION || fromOther ? leftBits | rightBits : leftBits;
+    final int capacity = Integer.bitCount(op == Op.UNION ? leftBits | rightBits : leftBits);
 
     boolean changed = false;
     Slots<K> slots = null;
@@ -262,24 +306,28 @@ final class TrieSetAlgebra<K> {
           child = leftChild;
         }
       } else if ((leftBits & bit) == 0) {
-        count(rightKey, rightChild, 1);
-        key = rightKey;
-        child = rightChild;
+        if (rightOnlySign != 0) {
+          count(rightKey, rightChild, rightOnlySign);
+        }
+        if (op == Op.UNION) {
+          key = rightKey;
+          child = rightChild;
+        }
       } else if (leftIsKey && rightIsKey) {
         if (matches(leftKey, rightKey)) {
           if (op != Op.SUBTRACT) {
             key = leftKey;
           }
         } else if (op == Op.UNION) {
-          countKey(rightKey, 1);
+          countMismatch(leftKey, rightKey);
           child =
               mergeTwoKeyValPairs(
                   leftKey, hashOf(leftKey), rightKey, hashOf(rightKey), shift + BIT_PARTITION_SIZE);
         } else if (op == Op.INTERSECT) {
-          countKey(leftKey, -1);
+          countMismatch(leftKey, rightKey);
         } else {
           key = leftKey;
-          countKey(leftKey, 1);
+          countMismatch(leftKey, rightKey);
         }
       } else {
         final int next = shift + BIT_PARTITION_SIZE;
@@ -373,22 +421,33 @@ final class TrieSetAlgebra<K> {
 
     if (op == Op.UNION) {
       resultSize = leftSize;
+      int common = 0;
       for (int i = 0; i < right.payloadArity(); i++) {
         final K incoming = right.getKey(i);
         if (containsLeft(left, incoming)) {
+          common++;
           continue;
         }
         if (keys == null) {
           keys = copyPrefix(left, leftSize, leftSize + right.payloadArity());
         }
         keys[resultSize++] = incoming;
-        countKey(incoming, 1);
+        if (!fromOther) {
+          countKey(incoming, 1);
+        }
+      }
+      if (fromOther) {
+        countKeys(left.getKey(0), leftSize - common, 1);
       }
     } else {
       resultSize = 0;
+      int common = 0;
       for (int i = 0; i < leftSize; i++) {
         final K key = left.getKey(i);
         final boolean present = containsRight(right, key);
+        if (present) {
+          common++;
+        }
         if (op == Op.INTERSECT ? present : !present) {
           if (keys != null) {
             keys[resultSize] = key;
@@ -401,10 +460,13 @@ final class TrieSetAlgebra<K> {
           if (keys == null) {
             keys = copyPrefix(left, resultSize, leftSize);
           }
-          if (!countSurvivors) {
+          if (!countSurvivors && !fromOther) {
             countKey(key, -1);
           }
         }
+      }
+      if (fromOther) {
+        countKeys(right.getKey(0), right.payloadArity() - common, rightOnlySign);
       }
     }
 
