@@ -354,6 +354,200 @@ public class PersistentTrieMapOverlayTest {
   }
 
   @Test
+  public void aSmallerReceiverHashesItsOwnValuesAndEachIncomingValueThatAResolverReplaces() {
+    final InstrumentedInteger own = new StableInstrumentedInteger(0, 5);
+    final InstrumentedInteger shared = new StableInstrumentedInteger(1, 7);
+    final InstrumentedInteger replacement = new StableInstrumentedInteger(2, 9);
+    final InstrumentedInteger[] others = new InstrumentedInteger[64];
+    Map.Immutable<Integer, InstrumentedInteger> incoming = PersistentTrieMap.of(1, replacement);
+    for (int i = 0; i < others.length; i++) {
+      others[i] = new StableInstrumentedInteger(100 + i, 11 + i);
+      incoming = incoming.__put(100 + i, others[i]);
+    }
+    final Map.Immutable<Integer, InstrumentedInteger> receiver =
+        PersistentTrieMap.of(1, shared, 2, own);
+    final HashMap<Integer, InstrumentedInteger> expected = new HashMap<>(receiver);
+    expected.putAll(incoming);
+    final int expectedHashCode = expected.hashCode();
+
+    for (int round = 0; round < 3; round++) {
+      final InstrumentedInteger fresh = new StableInstrumentedInteger(3, 13);
+      own.resetCalls();
+      shared.resetCalls();
+      replacement.resetCalls();
+      for (InstrumentedInteger other : others) {
+        other.resetCalls();
+      }
+
+      final Map.Immutable<Integer, InstrumentedInteger> result;
+      if (round == 0) {
+        result = receiver.__putAll(incoming);
+      } else if (round == 1) {
+        result = receiver.__mergeAll(incoming, (existing, value) -> value);
+      } else {
+        result = receiver.__mergeAll(incoming, (existing, value) -> fresh);
+      }
+
+      final String name = round == 0 ? "__putAll" : "__mergeAll, resolver " + round;
+      assertEquals(name + ": the value that only the receiver holds", 1, own.hashCodeCalls());
+      assertEquals(name + ": the receiver value of the common key", 0, shared.hashCodeCalls());
+      assertEquals(name + ": the incoming value of the common key", round == 2 ? 1 : 0,
+          replacement.hashCodeCalls());
+      assertEquals(name + ": the resolved value", round == 2 ? 1 : 0, fresh.hashCodeCalls());
+      for (InstrumentedInteger other : others) {
+        assertEquals(name + ": a value that only the incoming map holds", 0,
+            other.hashCodeCalls());
+      }
+      final HashMap<Integer, InstrumentedInteger> reference = new HashMap<>(expected);
+      if (round == 2) {
+        reference.put(1, fresh);
+      }
+      assertEquals(name, reference, result);
+      assertEquals(name + " hashCode", reference.hashCode(), result.hashCode());
+      assertEquals(name + " size", reference.size(), result.size());
+    }
+    assertEquals(expectedHashCode, receiver.__putAll(incoming).hashCode());
+  }
+
+  private static Map.Immutable<Object, Object> withIntegers(
+      final Map.Immutable<Object, Object> map, final int skippedRootSlot) {
+    Map.Immutable<Object, Object> result = map;
+    for (int key = 100; key < 164; key++) {
+      if ((key & 31) != skippedRootSlot) {
+        result = result.__put(key, key + 1000);
+      }
+    }
+    return result;
+  }
+
+  @Test
+  public void aSmallerReceiverHashesNoValueWithoutAStableHashCode() {
+    final InstrumentedInteger unstable = new InstrumentedInteger(1, 11);
+    final InstrumentedInteger incomingOnly = new StableInstrumentedInteger(4, 13);
+
+    final Map.Immutable<Object, Object> inline = PersistentTrieMap.of(1, unstable, 2, 2);
+    final Map.Immutable<Object, Object> subtree = PersistentTrieMap.of(1, unstable, 33, 33, 2, 2);
+    final Map.Immutable<Object, Object> stable = PersistentTrieMap.of(2, 2, 3, 3);
+    final Map.Immutable<Object, Object> incoming =
+        withIntegers(PersistentTrieMap.of(2, 20, 4, incomingOnly), -1);
+    final Map.Immutable<Object, Object> incomingBesideSlot1 =
+        withIntegers(PersistentTrieMap.of(2, 20, 4, incomingOnly), 1);
+    final Map.Immutable<Object, Object> incomingWithUnstable =
+        withIntegers(PersistentTrieMap.of(2, unstable, 4, incomingOnly), -1);
+
+    unstable.resetCalls();
+    incomingOnly.resetCalls();
+    final PersistentTrieMap<Object, Object> keptInline =
+        (PersistentTrieMap<Object, Object>) inline.__putAll(incoming);
+    assertEquals("a receiver entry", 0, unstable.hashCodeCalls());
+    assertEquals("a receiver entry: the incoming-only value", 0, incomingOnly.hashCodeCalls());
+    assertEquals("a receiver entry", 1, keptInline.unstableValueCount());
+
+    final PersistentTrieMap<Object, Object> keptSubtree =
+        (PersistentTrieMap<Object, Object>) subtree.__putAll(incomingBesideSlot1);
+    assertEquals("a receiver subtree", 0, unstable.hashCodeCalls());
+    assertEquals("a receiver subtree: the incoming-only value", 0, incomingOnly.hashCodeCalls());
+    assertEquals("a receiver subtree", 1, keptSubtree.unstableValueCount());
+
+    final PersistentTrieMap<Object, Object> resolved =
+        (PersistentTrieMap<Object, Object>)
+            stable.__mergeAll(incomingWithUnstable, (existing, value) -> "new");
+    assertEquals("a resolved incoming value", 0, unstable.hashCodeCalls());
+    assertEquals("a resolved incoming value: the incoming-only value", 0,
+        incomingOnly.hashCodeCalls());
+    assertEquals("a resolved incoming value", 0, resolved.unstableValueCount());
+
+    final HashMap<Object, Object> expected = new HashMap<>(inline);
+    expected.putAll(incoming);
+    assertEquals(expected, keptInline);
+    expected.remove(1);
+    assertEquals("the cached sum without the unstable entry", expected.hashCode(),
+        keptInline.__remove(1).hashCode());
+    final HashMap<Object, Object> expectedSubtree = new HashMap<>(subtree);
+    expectedSubtree.putAll(incomingBesideSlot1);
+    assertEquals(expectedSubtree, keptSubtree);
+    expectedSubtree.remove(1);
+    assertEquals("the cached sum without the unstable entry", expectedSubtree.hashCode(),
+        keptSubtree.__remove(1).hashCode());
+    final HashMap<Object, Object> expectedResolved = new HashMap<>(incomingWithUnstable);
+    expectedResolved.put(2, "new");
+    expectedResolved.put(3, 3);
+    assertEquals(expectedResolved, resolved);
+    assertEquals("the cached sum", expectedResolved.hashCode(), resolved.hashCode());
+  }
+
+  @Test
+  public void aReceiverAboveAThirdOfTheIncomingSizeHashesNoValueThatTheResolverKeeps() {
+    final InstrumentedInteger[] values = new InstrumentedInteger[40];
+    Map.Immutable<Object, Object> receiver = PersistentTrieMap.of();
+    Map.Immutable<Object, Object> incoming = PersistentTrieMap.of();
+    for (int i = 0; i < values.length; i++) {
+      values[i] = new StableInstrumentedInteger(i, 3 * i);
+      receiver = receiver.__put(i, values[i]);
+      incoming = incoming.__put(i, -i);
+    }
+    for (int i = 0; i < 64; i++) {
+      incoming = incoming.__put(1000 + i, i);
+    }
+    for (InstrumentedInteger value : values) {
+      value.resetCalls();
+    }
+
+    final Map.Immutable<Object, Object> result =
+        receiver.__mergeAll(incoming, (existing, value) -> existing);
+    for (InstrumentedInteger value : values) {
+      assertEquals("a receiver value that the resolver keeps", 0, value.hashCodeCalls());
+    }
+    final HashMap<Object, Object> expected = new HashMap<>(incoming);
+    expected.putAll(receiver);
+    assertEquals(expected, result);
+    assertEquals(expected.hashCode(), result.hashCode());
+  }
+
+  @Test
+  public void aSmallerReceiverKeepsTheCollidingKeysThatTheIncomingMapLacks() {
+    // c0, c1 and c2 share a hash code, so the receiver holds them in a collision node.
+    final CollidableInteger c0 = key(0, 6);
+    final CollidableInteger c1 = key(1, 6);
+    final CollidableInteger c2 = key(2, 6);
+    final Map.Immutable<Object, Object> receiver =
+        PersistentTrieMap.of(c0, 1000, c1, 1001, c2, 1002);
+    final InstrumentedInteger[] others = new InstrumentedInteger[40];
+    Map.Immutable<Object, Object> incoming = PersistentTrieMap.of(key(0, 6), 2000);
+    for (int i = 0; i < others.length; i++) {
+      others[i] = new StableInstrumentedInteger(i, 7 * i);
+      incoming = incoming.__put(key(100 + i, 100 + i), others[i]);
+    }
+    final HashMap<Object, Object> expected = new HashMap<>(receiver);
+    expected.putAll(incoming);
+    final HashMap<Object, Object> merged = new HashMap<>(receiver);
+    merged.put(c0, 3000);
+    incoming.forEach(merged::putIfAbsent);
+    for (InstrumentedInteger other : others) {
+      other.resetCalls();
+    }
+
+    final Map.Immutable<Object, Object> result = receiver.__putAll(incoming);
+    final Map.Immutable<Object, Object> mergedResult =
+        receiver.__mergeAll(incoming, (existing, value) -> Integer.valueOf(3000));
+    for (InstrumentedInteger other : others) {
+      assertEquals("a value that only the incoming map holds", 0, other.hashCodeCalls());
+    }
+
+    assertEquals(expected, result);
+    assertEquals(expected.hashCode(), result.hashCode());
+    assertEquals(expected.size(), result.size());
+    assertSame("the receiver's key object", c0,
+        result.keySet().stream().filter(c0::equals).findFirst().get());
+    assertEquals(merged, mergedResult);
+    assertEquals("the resolved value of the common colliding key", merged.hashCode(),
+        mergedResult.hashCode());
+    assertEquals(merged.size(), mergedResult.size());
+    assertSame("the receiver's key object", c0,
+        mergedResult.keySet().stream().filter(c0::equals).findFirst().get());
+  }
+
+  @Test
   public void failingHashCodeOfAValueLeavesBothOperandsIntact() {
     final InstrumentedInteger old = new StableInstrumentedInteger(0, 2);
     final InstrumentedInteger next = new StableInstrumentedInteger(1, 3);
