@@ -49,8 +49,8 @@ import static io.usethesource.capsule.util.collection.AbstractSpecialisedImmutab
  *       share. Two maps built separately compare in O(n). If their {@code n} keys have equal
  *       hash codes, the comparison takes time quadratic in {@code n}.
  *   <li>{@code __put}, {@code __remove}, {@code __putAll} and {@code __mergeAll} call
- *       {@code hashCode} on a value that they add or remove only if that value has a stable
- *       hash code. A {@link PersistentRelaxedVector} value is the exception. If nothing called
+ *       {@code hashCode} on a value only if that value has a stable hash code. A
+ *       {@link PersistentRelaxedVector} value is the exception. If nothing called
  *       {@code hashCode} on that vector before, the edit calls it, to decide whether the vector
  *       has a stable hash code.
  * </ul>

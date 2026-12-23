@@ -31,14 +31,14 @@ import java.util.function.BiFunction;
  * subtree that only one map holds as a whole. Without a resolver, it also keeps a subtree that
  * both maps share as a whole. A resolver sees every common key, also in shared subtrees.
  *
- * <p>The traversal computes these numbers for the result from those of the receiver and the
- * mappings that it adds and replaces:
+ * <p>The traversal computes these numbers for the result:
  * <ul>
  *   <li>the size;
  *   <li>the hash code sum of the entries whose values have stable hash codes;
  *   <li>the count of the other values.
  * </ul>
- * It calls {@code hashCode} on a value only if that value has a stable hash code. A
+ * It starts from the numbers of one operand. It changes them only for a key that this operand
+ * lacks, or for a key that maps to another value object in the result. The traversal calls {@code hashCode} on a value only if that value has a stable hash code. A
  * {@link PersistentRelaxedVector} value is the exception. If nothing called {@code hashCode} on
  * that vector before, the traversal calls it, to decide whether the vector has a stable hash code.
  *
@@ -51,20 +51,24 @@ final class TrieMapOverlay<K, V> {
   private final BiFunction<? super V, ? super V, ? extends V> resolver;
   private final boolean receiverValuesHaveStableHashCodes;
   private final boolean incomingValuesHaveStableHashCodes;
+  private final boolean fromIncoming;
   private int sizeDelta;
   private int hashDelta;
   private int unstableValueDelta;
   // A replacement can leave every delta at zero, for example with a value of the same hash code.
   private boolean replaced;
+  private boolean addedKey;
   private Class<?> lastStableValueClass;
 
   private TrieMapOverlay(
       final BiFunction<? super V, ? super V, ? extends V> resolver,
       final boolean receiverValuesHaveStableHashCodes,
-      final boolean incomingValuesHaveStableHashCodes) {
+      final boolean incomingValuesHaveStableHashCodes,
+      final boolean fromIncoming) {
     this.resolver = resolver;
     this.receiverValuesHaveStableHashCodes = receiverValuesHaveStableHashCodes;
     this.incomingValuesHaveStableHashCodes = incomingValuesHaveStableHashCodes;
+    this.fromIncoming = fromIncoming;
   }
 
   /**
@@ -121,21 +125,31 @@ final class TrieMapOverlay<K, V> {
       return combineEntryByEntry(receiver, incoming, resolver);
     }
 
+    // Starting from the numbers of the incoming map, the traversal counts at most
+    // receiver.size() + c values for c common keys. Starting from those of the receiver, it
+    // counts at least incoming.size() - c values. Without a resolver, the first bound is
+    // receiver.size() - c.
+    final boolean fromIncoming =
+        resolver == null
+            ? receiver.size() <= incoming.size()
+            : 3L * receiver.size() <= incoming.size();
     final TrieMapOverlay<K, V> overlay =
-        new TrieMapOverlay<>(resolver, receiver.hasCachedHashCode(), incoming.hasCachedHashCode());
+        new TrieMapOverlay<>(
+            resolver, receiver.hasCachedHashCode(), incoming.hasCachedHashCode(), fromIncoming);
     final CompactMapNode<K, V> root = overlay.merge(left, right, 0);
 
-    if (overlay.sizeDelta == 0 && !overlay.replaced) {
+    if (!overlay.addedKey && !overlay.replaced) {
       return receiver;
     }
     if (root == right) {
       return incoming;
     }
+    final PersistentTrieMap<K, V> start = fromIncoming ? incoming : receiver;
     return new PersistentTrieMap<>(
         root,
-        receiver.stableEntriesHashCode() + overlay.hashDelta,
-        receiver.size() + overlay.sizeDelta,
-        receiver.unstableValueCount() + overlay.unstableValueDelta);
+        start.stableEntriesHashCode() + overlay.hashDelta,
+        start.size() + overlay.sizeDelta,
+        start.unstableValueCount() + overlay.unstableValueDelta);
   }
 
   private static <K, V> PersistentTrieMap<K, V> combineEntryByEntry(
@@ -188,9 +202,22 @@ final class TrieMapOverlay<K, V> {
   }
 
   private void add(final K key, final V value) {
+    addedKey = true;
+    if (!fromIncoming) {
+      count(key, value, incomingValuesHaveStableHashCodes);
+    }
+  }
+
+  private void keep(final K key, final V value) {
+    if (fromIncoming) {
+      count(key, value, receiverValuesHaveStableHashCodes);
+    }
+  }
+
+  private void count(final K key, final V value, final boolean stable) {
     sizeDelta++;
-    if (incomingValuesHaveStableHashCodes || hasStableHashCode(value)) {
-      hashDelta += (key == null ? 0 : key.hashCode()) ^ (value == null ? 0 : value.hashCode());
+    if (stable || hasStableHashCode(value)) {
+      hashDelta += hashOf(key) ^ (value == null ? 0 : value.hashCode());
     } else {
       unstableValueDelta++;
     }
@@ -214,28 +241,52 @@ final class TrieMapOverlay<K, V> {
   }
 
   private void addSubtree(final CompactMapNode<K, V> node) {
-    for (int i = 0; i < node.payloadArity(); i++) {
-      add(node.getKey(i), node.getValue(i));
-    }
-    for (int i = 0; i < node.nodeArity(); i++) {
-      addSubtree(node.getNode(i));
+    addedKey = true;
+    if (!fromIncoming) {
+      countSubtree(node, incomingValuesHaveStableHashCodes);
     }
   }
 
-  private void replace(final K key, final V previous, final V next) {
+  private void keepSubtree(final CompactMapNode<K, V> node) {
+    if (fromIncoming) {
+      countSubtree(node, receiverValuesHaveStableHashCodes);
+    }
+  }
+
+  private void countSubtree(final CompactMapNode<K, V> node, final boolean stable) {
+    for (int i = 0; i < node.payloadArity(); i++) {
+      count(node.getKey(i), node.getValue(i), stable);
+    }
+    for (int i = 0; i < node.nodeArity(); i++) {
+      countSubtree(node.getNode(i), stable);
+    }
+  }
+
+  private void replace(final K key, final V previous, final V incoming, final V next) {
     if (previous != next) {
       replaced = true;
-      final int keyHash = key == null ? 0 : key.hashCode();
-      if (receiverValuesHaveStableHashCodes || hasStableHashCode(previous)) {
-        hashDelta -= keyHash ^ (previous == null ? 0 : previous.hashCode());
-      } else {
-        unstableValueDelta--;
+    }
+    if (!fromIncoming) {
+      if (previous != next) {
+        account(key, previous, receiverValuesHaveStableHashCodes, next);
       }
-      if ((resolver == null && incomingValuesHaveStableHashCodes) || hasStableHashCode(next)) {
-        hashDelta += keyHash ^ (next == null ? 0 : next.hashCode());
-      } else {
-        unstableValueDelta++;
-      }
+    } else if (incoming != next) {
+      account(key, incoming, incomingValuesHaveStableHashCodes, next);
+    }
+  }
+
+  private void account(
+      final K key, final V previous, final boolean previousStable, final V next) {
+    final int keyHash = hashOf(key);
+    if (previousStable || hasStableHashCode(previous)) {
+      hashDelta -= keyHash ^ (previous == null ? 0 : previous.hashCode());
+    } else {
+      unstableValueDelta--;
+    }
+    if ((resolver == null && incomingValuesHaveStableHashCodes) || hasStableHashCode(next)) {
+      hashDelta += keyHash ^ (next == null ? 0 : next.hashCode());
+    } else {
+      unstableValueDelta++;
     }
   }
 
@@ -244,7 +295,7 @@ final class TrieMapOverlay<K, V> {
         resolver == null
             ? incoming
             : resolver.apply(existing, incoming);
-    replace(key, existing, value);
+    replace(key, existing, incoming, value);
     return value;
   }
 
@@ -282,7 +333,7 @@ final class TrieMapOverlay<K, V> {
   private CompactMapNode<K, V> overlayAligned(
       final CompactMapNode<K, V> left, final CompactMapNode<K, V> right, final int shift) {
     for (int i = 0; i < left.payloadArity(); i++) {
-      replace(left.getKey(i), left.getValue(i), right.getValue(i));
+      replace(left.getKey(i), left.getValue(i), right.getValue(i), right.getValue(i));
     }
 
     final Object[] incoming = ((BitmapIndexedMapNode<K, V>) right).nodes;
@@ -387,6 +438,7 @@ final class TrieMapOverlay<K, V> {
         final int index = left.dataIndex(bit);
         key = left.getKey(index);
         value = left.getValue(index);
+        keep(key, value);
       } else {
         final int index = left.dataIndex(bit);
         key = left.getKey(index);
@@ -440,9 +492,15 @@ final class TrieMapOverlay<K, V> {
         return merge(child, right.nodeAt(bit), next);
       }
       if ((right.dataMap() & bit) == 0) {
+        keepSubtree(child);
         return child;
       }
       final int index = right.dataIndex(bit);
+      // The numbers of the incoming map lack the other entries of child. mergeEntry skips
+      // them, and put adds a new key to the numbers of the receiver.
+      if (fromIncoming) {
+        return merge(child, singleton(right.getKey(index), right.getValue(index), next), next);
+      }
       return mergeEntry(child, right.getKey(index), right.getValue(index), next);
     }
 
@@ -463,6 +521,7 @@ final class TrieMapOverlay<K, V> {
     final K incomingKey = right.getKey(rightIndex);
     final V incomingValue = right.getValue(rightIndex);
     add(incomingKey, incomingValue);
+    keep(key, value);
     return mergeTwoKeyValPairs(
         key, value, hashOf(key), incomingKey, incomingValue, hashOf(incomingKey), next);
   }
@@ -496,6 +555,7 @@ final class TrieMapOverlay<K, V> {
       }
     } else if (details.isModified()) {
       sizeDelta++;
+      addedKey = true;
     } else {
       return result;
     }
@@ -559,6 +619,7 @@ final class TrieMapOverlay<K, V> {
     int size = leftSize;
     K[] keys = null;
     V[] values = null;
+    final boolean[] matched = fromIncoming ? new boolean[leftSize] : null;
 
     for (int i = 0; i < rightSize; i++) {
       final K key = right.getKey(i);
@@ -568,6 +629,9 @@ final class TrieMapOverlay<K, V> {
 
       final V value;
       if (index >= 0) {
+        if (matched != null) {
+          matched[index] = true;
+        }
         final V existing = left.getValue(index);
         value = resolve(left.getKey(index), existing, incoming);
         if (value == existing) {
@@ -599,6 +663,14 @@ final class TrieMapOverlay<K, V> {
         keys[index] = key;
       }
       values[index] = value;
+    }
+
+    if (matched != null) {
+      for (int i = 0; i < leftSize; i++) {
+        if (!matched[i]) {
+          keep(left.getKey(i), left.getValue(i));
+        }
+      }
     }
 
     if (values == null) {
