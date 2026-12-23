@@ -280,7 +280,11 @@ final class TrieSetAlgebra<K> {
     // the smaller one, an intersection or a subtraction visits such a slot too, to count its
     // members.
     final int bits = op == Op.UNION || fromOther ? leftBits | rightBits : leftBits;
-    final int capacity = Integer.bitCount(op == Op.UNION ? leftBits | rightBits : leftBits);
+    final int capacity =
+        Integer.bitCount(
+            op == Op.UNION
+                ? leftBits | rightBits
+                : op == Op.INTERSECT ? leftBits & rightBits : leftBits);
 
     boolean changed = false;
     Slots<K> slots = null;
