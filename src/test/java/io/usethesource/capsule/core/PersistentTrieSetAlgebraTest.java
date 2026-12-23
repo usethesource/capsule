@@ -413,4 +413,168 @@ public class PersistentTrieSetAlgebraTest {
   private static <K> PersistentTrieSet.CompactSetNode<K> rootOf(final Set.Immutable<K> set) {
     return (PersistentTrieSet.CompactSetNode<K>) ((PersistentTrieSet<K>) set).getRootNode();
   }
+
+  private static InstrumentedInteger[] members(final int count) {
+    final InstrumentedInteger[] members = new InstrumentedInteger[count];
+    for (int i = 0; i < count; i++) {
+      members[i] = new InstrumentedInteger(i, i);
+    }
+    return members;
+  }
+
+  // For n >= 32, each member has a root slot that members(n) also uses. For n <= 640 and
+  // count <= 383, no slot below the root holds members of both arrays.
+  private static InstrumentedInteger[] own(final int count) {
+    final InstrumentedInteger[] members = new InstrumentedInteger[count];
+    for (int i = 0; i < count; i++) {
+      members[i] = new InstrumentedInteger(1000 + i, 1 + i + 32 * 20);
+    }
+    return members;
+  }
+
+  private static Set.Immutable<InstrumentedInteger> setOf(
+      final InstrumentedInteger[] members, final int from, final int to) {
+    Set.Immutable<InstrumentedInteger> set = PersistentTrieSet.of();
+    for (int i = from; i < to; i++) {
+      set = set.__insert(members[i]);
+    }
+    return set;
+  }
+
+  private static int hashCodeCalls(
+      final InstrumentedInteger[] members, final int from, final int to) {
+    int calls = 0;
+    for (int i = from; i < to; i++) {
+      calls += members[i].hashCodeCalls();
+    }
+    return calls;
+  }
+
+  private static void resetCalls(final InstrumentedInteger[]... groups) {
+    for (InstrumentedInteger[] group : groups) {
+      for (InstrumentedInteger member : group) {
+        member.resetCalls();
+      }
+    }
+  }
+
+  @Test
+  public void insertingALargerSetHashesNoMemberThatOnlyItHolds() {
+    final InstrumentedInteger[] large = members(200);
+    final InstrumentedInteger[] own = own(5);
+    final Set.Immutable<InstrumentedInteger> other = setOf(large, 0, 200);
+    final Set.Immutable<InstrumentedInteger> small =
+        setOf(large, 0, 15).__insertAll(setOf(own, 0, 5));
+    final HashSet<InstrumentedInteger> expected = new HashSet<>(other);
+    expected.addAll(small);
+    resetCalls(large, own);
+
+    final Set.Immutable<InstrumentedInteger> result = small.__insertAll(other);
+
+    assertEquals("members that only the larger set holds", 0, hashCodeCalls(large, 15, 200));
+    assertEqualToReference(expected, result);
+  }
+
+  @Test
+  public void retainingASmallerSetHashesNoMemberThatOnlyTheReceiverHolds() {
+    final InstrumentedInteger[] large = members(200);
+    final InstrumentedInteger[] own = own(5);
+    final Set.Immutable<InstrumentedInteger> receiver = setOf(large, 0, 200);
+    final Set.Immutable<InstrumentedInteger> small =
+        setOf(large, 0, 15).__insertAll(setOf(own, 0, 5));
+    final HashSet<InstrumentedInteger> expected = new HashSet<>(receiver);
+    expected.retainAll(small);
+    resetCalls(large, own);
+
+    final Set.Immutable<InstrumentedInteger> result = receiver.__retainAll(small);
+
+    assertEquals("members that only the receiver holds", 0, hashCodeCalls(large, 15, 200));
+    assertEqualToReference(expected, result);
+  }
+
+  @Test
+  public void subtractingASlightlySmallerSetHashesNoSurvivor() {
+    // The removed set is smaller than the receiver but holds more than half as many members. So
+    // the subtraction traverses the tries and does not count the survivors.
+    final InstrumentedInteger[] large = members(200);
+    final InstrumentedInteger[] own = own(5);
+    final Set.Immutable<InstrumentedInteger> receiver = setOf(large, 0, 200);
+    final Set.Immutable<InstrumentedInteger> removed =
+        setOf(large, 0, 150).__insertAll(setOf(own, 0, 5));
+    final HashSet<InstrumentedInteger> expected = new HashSet<>(receiver);
+    expected.removeAll(removed);
+    resetCalls(large, own);
+
+    final Set.Immutable<InstrumentedInteger> result = receiver.subtract(removed);
+
+    assertEquals("the members that survive", 0, hashCodeCalls(large, 150, 200));
+    assertEqualToReference(expected, result);
+  }
+
+  @Test
+  public void subtractingASmallerSetWithoutCommonMembersReturnsTheReceiver() {
+    // The removed set is smaller than the receiver but holds more than half as many members. So
+    // the subtraction traverses the tries and counts the members that only the removed set holds.
+    final Set.Immutable<InstrumentedInteger> receiver = setOf(members(64), 0, 64);
+    final Set.Immutable<InstrumentedInteger> removed = setOf(own(48), 0, 48);
+
+    assertSame(receiver, receiver.subtract(removed));
+    assertSame(receiver, receiver.__removeAll(removed));
+  }
+
+  @Test
+  public void insertingASmallerSetHashesNoMemberThatOnlyTheReceiverHolds() {
+    final InstrumentedInteger[] large = members(400);
+    final InstrumentedInteger[] own = own(5);
+    final Set.Immutable<InstrumentedInteger> receiver = setOf(large, 0, 400);
+    final Set.Immutable<InstrumentedInteger> small =
+        setOf(large, 0, 100).__insertAll(setOf(own, 0, 5));
+    // The traversal finds each common member in a child of both sets and does not hash it.
+    assertEquals("root slots of small that hold a member inline", 0, rootOf(small).dataMap());
+    final HashSet<InstrumentedInteger> expected = new HashSet<>(receiver);
+    expected.addAll(small);
+    resetCalls(large, own);
+
+    final Set.Immutable<InstrumentedInteger> result = receiver.__insertAll(small);
+
+    assertEquals("members that both sets hold", 0, hashCodeCalls(large, 0, 100));
+    assertEquals("members that only the receiver holds", 0, hashCodeCalls(large, 100, 400));
+    assertEqualToReference(expected, result);
+  }
+
+  @Test
+  public void retainingALargerSetHashesNoMemberThatOnlyItHolds() {
+    final InstrumentedInteger[] large = members(400);
+    final InstrumentedInteger[] own = own(5);
+    final Set.Immutable<InstrumentedInteger> other = setOf(large, 0, 400);
+    final Set.Immutable<InstrumentedInteger> small =
+        setOf(large, 0, 100).__insertAll(setOf(own, 0, 5));
+    final HashSet<InstrumentedInteger> expected = new HashSet<>(small);
+    expected.retainAll(other);
+    resetCalls(large, own);
+
+    final Set.Immutable<InstrumentedInteger> result = small.__retainAll(other);
+
+    assertEquals("members that both sets hold", 0, hashCodeCalls(large, 0, 100));
+    assertEquals("members that only the larger set holds", 0, hashCodeCalls(large, 100, 400));
+    assertEqualToReference(expected, result);
+  }
+
+  @Test
+  public void subtractingALargerSetHashesNoMemberThatOnlyItHolds() {
+    final InstrumentedInteger[] large = members(400);
+    final InstrumentedInteger[] own = own(5);
+    final Set.Immutable<InstrumentedInteger> removed = setOf(large, 0, 400);
+    final Set.Immutable<InstrumentedInteger> small =
+        setOf(large, 0, 100).__insertAll(setOf(own, 0, 5));
+    final HashSet<InstrumentedInteger> expected = new HashSet<>(small);
+    expected.removeAll(removed);
+    resetCalls(large, own);
+
+    final Set.Immutable<InstrumentedInteger> result = small.subtract(removed);
+
+    assertEquals("members that both sets hold", 0, hashCodeCalls(large, 0, 100));
+    assertEquals("members that only the larger set holds", 0, hashCodeCalls(large, 100, 400));
+    assertEqualToReference(expected, result);
+  }
 }
