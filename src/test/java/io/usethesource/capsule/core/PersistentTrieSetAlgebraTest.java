@@ -577,4 +577,33 @@ public class PersistentTrieSetAlgebraTest {
     assertEquals("members that only the larger set holds", 0, hashCodeCalls(large, 100, 400));
     assertEqualToReference(expected, result);
   }
+
+  @Test
+  public void aUnionHashesEachMemberOfASplitSlotOnce() {
+    final InstrumentedInteger[] large = members(200);
+    // The hash codes i and i + 1024 agree in the root slot and in the child slot, so each member
+    // of colliding meets a member of large in a child slot that the union splits.
+    final InstrumentedInteger[] colliding = new InstrumentedInteger[100];
+    for (int i = 0; i < colliding.length; i++) {
+      colliding[i] = new InstrumentedInteger(2000 + i, i + 1024);
+    }
+    final Set.Immutable<InstrumentedInteger> larger = setOf(large, 0, 200);
+    final Set.Immutable<InstrumentedInteger> smaller = setOf(colliding, 0, 100);
+    final HashSet<InstrumentedInteger> expected = new HashSet<>(larger);
+    expected.addAll(smaller);
+
+    resetCalls(large, colliding);
+    final Set.Immutable<InstrumentedInteger> intoLarger = larger.__insertAll(smaller);
+    assertEquals("inserted members", 100, hashCodeCalls(colliding, 0, 100));
+    assertEquals("members of the receiver", 100, hashCodeCalls(large, 0, 100));
+
+    resetCalls(large, colliding);
+    final Set.Immutable<InstrumentedInteger> intoSmaller = smaller.__insertAll(larger);
+    assertEquals("members of the receiver", 100, hashCodeCalls(colliding, 0, 100));
+    assertEquals("inserted members", 100, hashCodeCalls(large, 0, 100));
+    assertEquals("members that only the inserted set holds", 0, hashCodeCalls(large, 100, 200));
+
+    assertEqualToReference(expected, intoLarger);
+    assertEqualToReference(expected, intoSmaller);
+  }
 }
