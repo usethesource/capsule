@@ -245,8 +245,12 @@ final class TrieSetAlgebra<K> {
   }
 
   private void countKey(final K key, final int sign) {
+    countHash(key.hashCode(), sign);
+  }
+
+  private void countHash(final int keyHash, final int sign) {
     size += sign;
-    hash += sign * key.hashCode();
+    hash += sign * keyHash;
   }
 
   private void countKeys(final K member, final int count, final int sign) {
@@ -323,10 +327,13 @@ final class TrieSetAlgebra<K> {
             key = leftKey;
           }
         } else if (op == Op.UNION) {
-          countMismatch(leftKey, rightKey);
+          final int leftHash = hashOf(leftKey);
+          final int rightHash = hashOf(rightKey);
+          countHash(leftHash, leftOnlySign);
+          countHash(rightHash, rightOnlySign);
           child =
               mergeTwoKeyValPairs(
-                  leftKey, hashOf(leftKey), rightKey, hashOf(rightKey), shift + BIT_PARTITION_SIZE);
+                  leftKey, leftHash, rightKey, rightHash, shift + BIT_PARTITION_SIZE);
         } else if (op == Op.INTERSECT) {
           countMismatch(leftKey, rightKey);
         } else {
